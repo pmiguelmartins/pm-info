@@ -35,3 +35,26 @@ caminhos citados no comando e ficheiros já marcados) e junta o diff do motor, q
 - as alterações de um comando em segundo plano feitas depois de ele devolver o controlo não são
   apanhadas;
 - fora destes caminhos, um ficheiro mexido por um script sem ser citado pode não aparecer.
+
+## Atualizar
+
+É preciso atualizar primeiro o marketplace e só depois o plugin; o plugin sozinho não vê a versão nova.
+
+Na linha de comandos:
+
+```sh
+claude plugin marketplace update pm-info
+claude plugin update pm-info@pm-info
+```
+
+Dentro do Claude Code: `/plugin` → **Marketplaces** → `pm-info` → **Update marketplace**; depois
+**Installed** → `pm-info` → **Update now**.
+
+Em ambos os casos, reiniciar o Claude Code (ou correr `/reload-plugins`) no fim.
+
+Para atualizar sozinho: `/plugin` → **Marketplaces** → `pm-info` → **Enable auto-update** (nos
+marketplaces de terceiros vem desligado). O Claude Code passa a procurar versões novas ao arrancar.
+
+- Só há atualização quando a `version` de `.claude-plugin/plugin.json` muda: subir sempre a versão.
+- Quem atualiza precisa de acesso ao repositório `pmiguelmartins/pm-info` no GitHub (SSH ou token,
+  se for privado).
