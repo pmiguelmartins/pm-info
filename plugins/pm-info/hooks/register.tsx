@@ -804,7 +804,7 @@ export const register: Register = on => {
     const windowLabel: Record<string, string> = { five_hour: '5h', seven_day: '7d' }
 
     return (
-      <Box flexDirection="column">
+      <Box flexDirection="column" rowGap={e.surface === 'terminal' ? 0 : 1}>
         <Box
           flexDirection="column"
           position="relative"
