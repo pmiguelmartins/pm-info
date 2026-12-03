@@ -1,0 +1,11 @@
+{
+  "name": "pm-info",
+  "owner": { "name": "Pedro Martins" },
+  "plugins": [
+    {
+      "name": "pm-info",
+      "source": "./plugins/pm-info",
+      "description": "Painel lateral com os ficheiros mexidos na sessão e a árvore do projeto"
+    }
+  ]
+}
