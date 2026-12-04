@@ -53,13 +53,12 @@ const MOCHA = {
 
 // cor viva do nome, fundo escuro da linha e texto da etiqueta de cada estado
 const LOOK = {
-  read: { color: '#a78bfa', tint: '#2b2750', label: 'lê' },
-  changed: { color: '#f0a050', tint: '#3d2b1a', label: 'escreve' },
-  created: { color: '#5fd68a', tint: '#1d3b2a', label: 'novo' },
-  committed: { color: '#5fd68a', tint: '#1d3b2a', label: 'commit' },
-  deleted: { color: '#f07178', tint: '#3d1f26', label: 'apagado' },
+  read: { color: '#a78bfa', tint: '#2b2750' },
+  changed: { color: '#f0a050', tint: '#3d2b1a' },
+  created: { color: '#5fd68a', tint: '#1d3b2a' },
+  committed: { color: '#5fd68a', tint: '#1d3b2a' },
+  deleted: { color: '#f07178', tint: '#3d1f26' },
 } as const
-const ON_COLOR = '#1e1e2e'
 
 // Ícones Nerd Font por tipo de ficheiro, com a cor habitual de cada tecnologia
 const FOLDER = { open: '', closed: '' }
@@ -825,13 +824,6 @@ async function draw($: EngineInterface, e: any) {
           </Text>
         </Text>
       </Box>
-      {kind && (
-        <Box flexShrink={0}>
-          <Text color={ON_COLOR} backgroundColor={LOOK[kind].color} bold>
-            {` ${LOOK[kind].label} `}
-          </Text>
-        </Box>
-      )}
     </Box>
   )
   const kinds: Kind[] = ['read', 'changed', 'created', 'deleted']
@@ -964,12 +956,11 @@ async function draw($: EngineInterface, e: any) {
               flexGrow={1}
               flexShrink={1}
               borderStyle="round"
-              borderColor={total > 0 ? LOOK[kind].color : MOCHA.surface}
+              borderColor={LOOK[kind].color}
             >
               <Text
                 color={LOOK[kind].color}
                 bold={total > 0}
-                dimColor={total === 0}
                 wrap="truncate"
               >
                 {total}
@@ -1031,11 +1022,6 @@ async function draw($: EngineInterface, e: any) {
                 <Text wrap="truncate-end" dimColor>
                   {' '}
                   {short(parentOf(path), home)}
-                </Text>
-              </Box>
-              <Box flexShrink={0}>
-                <Text color={ON_COLOR} backgroundColor={LOOK[kind].color} bold>
-                  {` ${LOOK[kind].label} `}
                 </Text>
               </Box>
             </Box>
