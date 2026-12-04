@@ -27,6 +27,8 @@ const diffAtom = atom({ plugin: 'pm-info', key: 'diff' } as const, '')
 const DIFF_MAX = 120
 // dados da status bar (modelo, contexto, custo e limites do plano) mostrados no quadro do topo
 const NO_USAGE: Usage = { model: '', tokens: 0, percent: 0, window: 0, usd: null, limits: [] }
+// linhas do resto do painel escondidas acima, quando o quadro do topo está fixo
+const scrollAtom = atom({ plugin: 'pm-info', key: 'scroll' } as const, 0)
 const usageAtom = atom({ plugin: 'pm-info', key: 'usage' } as const, NO_USAGE)
 // taxa USD->EUR usada quando o cache da status line não existe
 const USD_EUR = 0.91174
@@ -706,6 +708,28 @@ export const register: Register = on => {
     return ran
   })
 
+  // o corpo do painel cabe na janela, por isso o scroll é feito aqui: move só o resto
+  on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const marks = await read($, marksAtom)
+    const files = await read($, filesAtom)
+    const open = await read($, openAtom)
+    const expanded = await read($, expandedAtom)
+    const picked = await read($, diffAtom)
+    const touched = Object.keys(marks).length
+    const shown = expanded ? touched : Math.min(touched, TOP_ROWS)
+    const inside = files.filter(path => !path.startsWith('/'))
+    const outside = Object.keys(marks).filter(path => path.startsWith('/'))
+    // estimativa por excesso das linhas do resto (contadores, atividade, diff, árvore, fora)
+    const rows =
+      3 + 3 + Math.max(shown, 1) + (picked ? DIFF_MAX + 3 : 0) +
+      3 + flatten(buildTree(inside, marks), marks, open).length +
+      (outside.length ? 3 + outside.length * 2 : 0) + 4
+    const max = Math.max(0, rows - Math.max(1, e.bodyRows - 5))
+    await update($, scrollAtom, one => Math.max(0, Math.min(max, one + e.by)))
+
+    return {}
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const files = await read($, filesAtom)
@@ -799,9 +823,9 @@ export const register: Register = on => {
     )
     const windowLabel: Record<string, string> = { five_hour: '5h', seven_day: '7d' }
 
-    return (
-      <Box flexDirection="column" rowGap={e.surface === 'terminal' ? 0 : 1}>
+    const header = (
         <Box
+          flexShrink={0}
           flexDirection="column"
           position="relative"
           borderStyle="round"
@@ -855,6 +879,9 @@ export const register: Register = on => {
             </Box>
           </Box>
         </Box>
+    )
+    const rest = (
+      <Box flexShrink={0} flexDirection="column" rowGap={e.surface === 'terminal' ? 0 : 1}>
         <Box flexDirection="row" flexWrap="nowrap" columnGap={1}>
           {kinds.map(kind => {
             const total = count(kind)
@@ -1013,6 +1040,28 @@ export const register: Register = on => {
             ))}
           </Box>
         )}
+      </Box>
+    )
+    // docado, o quadro do topo fica fixo e só o resto faz scroll (ver o hook de ui.scroll)
+    const isPinned = e.props.placement !== 'inline' && e.props.placement !== 'widget'
+    if (!isPinned) {
+      return (
+        <Box flexDirection="column" rowGap={e.surface === 'terminal' ? 0 : 1}>
+          {header}
+          {rest}
+        </Box>
+      )
+    }
+    const offset = await read($, scrollAtom)
+
+    return (
+      <Box flexDirection="column" rowGap={e.surface === 'terminal' ? 0 : 1} height={e.props.scroll.bodyRows}>
+        {header}
+        <Box flexGrow={1} flexShrink={1} position="relative" overflow="hidden">
+          <Box position="absolute" top={-offset} left={0} right={0} flexDirection="column">
+            {rest}
+          </Box>
+        </Box>
       </Box>
     )
   })

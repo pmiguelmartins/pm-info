@@ -22,6 +22,7 @@ declare module 'claude-code' {
       expanded: boolean
       diff: string
       usage: Usage
+      scroll: number
     }
   }
 }
