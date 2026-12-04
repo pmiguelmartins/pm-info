@@ -824,13 +824,14 @@ export const register: Register = on => {
             </Box>
             <Text color={MOCHA.surface}>╮</Text>
           </Box>
-          <Box flexDirection="row" justifyContent="space-between" columnGap={1}>
+          {/* em painéis estreitos o ctx passa para a linha de baixo em vez de sair da caixa */}
+          <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={1}>
             <Box flexShrink={1}>
               <Text color={MOCHA.mauve} wrap="truncate">
                 {modelName(usage.model) || '…'}
               </Text>
             </Box>
-            <Box flexShrink={0} columnGap={1}>
+            <Box flexShrink={1} overflow="hidden" columnGap={1}>
               <Text dimColor>ctx</Text>
               {meter(usage.percent, 10)}
               <Text dimColor>{`(${100 - usage.percent}%)`}</Text>
