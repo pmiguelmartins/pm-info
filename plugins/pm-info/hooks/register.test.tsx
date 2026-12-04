@@ -242,8 +242,8 @@ test('não marca o que outra sessão edita enquanto um comando corre', async ($,
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /Atividade na sessão \(1\)/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /\uf040 .*a\.js/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /\uf040 .*b\.js/ })).toBeUndefined()
+  expect(await ui.find({ key: 'pick:a.js' })).toBeDefined()
+  expect(await ui.find({ key: 'pick:b.js' })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -262,7 +262,7 @@ test('com um comando de outra sessão a correr, só marca os ficheiros citados',
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /Atividade na sessão \(1\)/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /\uf040 .*a\.js/ })).toBeDefined()
+  expect(await ui.find({ key: 'pick:a.js' })).toBeDefined()
   await ui.unmount()
 })
 
@@ -278,7 +278,7 @@ test('ignora as chamadas de outra sessão que acabaram antes do comando', async 
   await $.tool.call({ tool: 'Bash', command: 'true' })
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /\uf040 .*a\.js/ })).toBeDefined()
+  expect(await ui.find({ key: 'pick:a.js' })).toBeDefined()
   await ui.unmount()
 })
 
@@ -334,7 +334,7 @@ test('o quadro do topo mostra os dados da status bar', async ($, on) => {
   await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /Opus 5\.5/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /90% livre/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /\(90%\)/ })).toBeDefined()
   // 2 USD x 0,5
   expect(await ui.find({ type: 'Text', text: /1,00 €/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /42%/ })).toBeDefined()

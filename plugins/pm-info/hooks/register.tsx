@@ -49,10 +49,10 @@ const MOCHA = {
 } as const
 
 const LOOK = {
-  read: { sign: '', color: MOCHA.blue },
-  changed: { sign: '', color: MOCHA.yellow },
-  created: { sign: '', color: MOCHA.green },
-  deleted: { sign: '', color: MOCHA.red },
+  read: { color: '#e5c76b' },
+  changed: { color: '#40a02b' },
+  created: { color: MOCHA.blue },
+  deleted: { color: MOCHA.red },
 } as const
 
 // Ícones Nerd Font por tipo de ficheiro, com a cor habitual de cada tecnologia
@@ -741,15 +741,11 @@ export const register: Register = on => {
       <Box key={`file:${path}`}>
         <Text wrap="truncate-end">
           <Text dimColor>{'│ '.repeat(depth)}</Text>
-          <Text color={kind ? LOOK[kind].color : undefined}>
-            {kind ? LOOK[kind].sign : ' '}{' '}
-          </Text>
-          <Text color={kind ? LOOK[kind].color : typeOf(name).color}>
+          <Text color={kind ? typeOf(name).color : MOCHA.surface}>
             {typeOf(name).icon}{'  '}
           </Text>
           <Text
-            color={kind ? LOOK[kind].color : undefined}
-            dimColor={!kind}
+            color={kind ? LOOK[kind].color : MOCHA.surface}
             bold={kind !== undefined}
             inverse={path === last}
             strikethrough={kind === 'deleted'}
@@ -837,7 +833,7 @@ export const register: Register = on => {
             <Box flexShrink={0} columnGap={1}>
               <Text dimColor>ctx</Text>
               {meter(usage.percent, 10)}
-              <Text dimColor>{`(${100 - usage.percent}% livre)`}</Text>
+              <Text dimColor>{`(${100 - usage.percent}%)`}</Text>
             </Box>
           </Box>
           <Box flexDirection="row" justifyContent="space-between" columnGap={1}>
@@ -877,7 +873,7 @@ export const register: Register = on => {
                   dimColor={total === 0}
                   wrap="truncate"
                 >
-                  {LOOK[kind].sign}  {total}
+                  {total}
                 </Text>
               </Box>
             )
@@ -909,7 +905,6 @@ export const register: Register = on => {
               <Box key={`act:${path}`} flexDirection="row" flexWrap="nowrap" height={1}>
                 <Box flexShrink={0}>
                   <Text wrap="truncate-end">
-                    <Text color={LOOK[kind].color}>{LOOK[kind].sign} </Text>
                     <Text color={typeOf(name).color}>
                       {typeOf(name).icon}
                       {'  '}
@@ -924,7 +919,9 @@ export const register: Register = on => {
                     onPress={async () => {
                       await update($, diffAtom, one => (one === path ? '' : path))
                     }}
-                  />
+                  >
+                    <Text color={LOOK[kind].color}>{name}</Text>
+                  </Button>
                 </Box>
                 <Box flexShrink={1} flexGrow={1}>
                   <Text wrap="truncate-end" dimColor>
@@ -985,8 +982,11 @@ export const register: Register = on => {
                   onPress={async () => {
                     await update($, openAtom, one => ({ ...one, [row.path]: !row.isOpen }))
                   }}
-                />
-                {row.kind && <Text color={LOOK[row.kind].color}>  {LOOK[row.kind].sign}</Text>}
+                >
+                  <Text color={row.kind ? LOOK[row.kind].color : MOCHA.surface}>
+                    {`${row.isOpen ? '▾' : '▸'} ${row.isOpen ? FOLDER.open : FOLDER.closed}  ${row.name}`}
+                  </Text>
+                </Button>
               </Box>
             ) : (
               fileRow(row.path, row.name, row.depth, row.kind)
