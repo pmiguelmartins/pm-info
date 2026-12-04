@@ -38,22 +38,43 @@ caminhos citados no comando e ficheiros já marcados) e junta o diff do motor, q
 
 ## Atualizar
 
-É preciso atualizar primeiro o marketplace e só depois o plugin; o plugin sozinho não vê a versão nova.
+Primeiro atualiza-se o marketplace e só depois o plugin: se só se atualizar o plugin, ele não vê a
+versão nova.
 
-Na linha de comandos:
+### Numa sessão do Claude Code no terminal
+
+1. Escrever `/plugin` e abrir **Marketplaces** → `pm-info` → **Update marketplace**.
+2. Voltar atrás e abrir **Installed** → `pm-info` → **Update now**.
+3. Correr `/reload-plugins` (ou reiniciar a sessão) para carregar a versão nova.
+
+Para passar a atualizar sozinho: `/plugin` → **Marketplaces** → `pm-info` → **Enable auto-update**
+(nos marketplaces de terceiros vem desligado). A partir daí, o Claude Code procura versões novas
+sempre que arranca.
+
+### Na app de secretária do Claude (separador Code)
+
+A app de secretária não tem, na documentação, botões para atualizar o marketplace nem o plugin: o
+menu **+** → **Plugins** → **Manage plugins** (ou **Customize**/**Plugins** na barra lateral) só
+permite ativar, desativar e desinstalar. Como as sessões locais da app, o terminal e a extensão do
+VS Code leem os mesmos ficheiros de configuração (`~/.claude`), atualiza-se a partir do terminal:
+
+1. Correr os comandos da secção seguinte (ou os passos de `/plugin` numa sessão no terminal).
+2. Na app, abrir uma sessão nova (as que já estavam abertas continuam com a versão antiga).
+3. Confirmar em **+** → **Plugins** → **Manage plugins** que o `pm-info` está ativo.
+
+### A partir do terminal
+
+Fora de qualquer sessão:
 
 ```sh
 claude plugin marketplace update pm-info
 claude plugin update pm-info@pm-info
 ```
 
-Dentro do Claude Code: `/plugin` → **Marketplaces** → `pm-info` → **Update marketplace**; depois
-**Installed** → `pm-info` → **Update now**.
+Depois, numa sessão que já esteja aberta, correr `/reload-plugins` (ou reiniciá-la). As sessões novas
+já arrancam com a versão nova.
 
-Em ambos os casos, reiniciar o Claude Code (ou correr `/reload-plugins`) no fim.
-
-Para atualizar sozinho: `/plugin` → **Marketplaces** → `pm-info` → **Enable auto-update** (nos
-marketplaces de terceiros vem desligado). O Claude Code passa a procurar versões novas ao arrancar.
+### Notas
 
 - Só há atualização quando a `version` de `.claude-plugin/plugin.json` muda: subir sempre a versão.
 - Quem atualiza precisa de acesso ao repositório `pmiguelmartins/pm-info` no GitHub (SSH ou token,
