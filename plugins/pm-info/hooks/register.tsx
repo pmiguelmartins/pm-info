@@ -46,6 +46,7 @@ const MOCHA = {
   green: '#a6e3a1',
   teal: '#94e2d5',
   sky: '#89dceb',
+  sapphire: '#74c7ec',
   blue: '#89b4fa',
   lavender: '#b4befe',
   overlay: '#7f849c',
@@ -53,9 +54,9 @@ const MOCHA = {
 } as const
 
 const LOOK = {
-  read: { color: '#e5c76b' },
-  changed: { color: '#40a02b' },
-  created: { color: MOCHA.blue },
+  read: { color: MOCHA.mauve },
+  changed: { color: MOCHA.peach },
+  created: { color: MOCHA.green },
   deleted: { color: MOCHA.red },
 } as const
 
@@ -63,17 +64,17 @@ const LOOK = {
 const FOLDER = { open: '', closed: '' }
 const OTHER = { icon: '', color: MOCHA.overlay }
 const TYPES: [RegExp, string, string][] = [
-  [/\.vue$/, '', MOCHA.green],
+  [/\.vue$/, '', MOCHA.teal],
   [/\.[cm]?js$/, '', MOCHA.yellow],
   [/\.ts$/, '', MOCHA.blue],
   [/\.json$/, '', MOCHA.yellow],
   [/\.mdx?$/, '', MOCHA.sky],
   [/\.(css|s[ac]ss)$/, '', MOCHA.blue],
-  [/\.html?$/, '', MOCHA.peach],
-  [/\.php$/, '', MOCHA.lavender],
-  [/\.(png|jpe?g|gif|svg|webp|ico)$/, '', MOCHA.mauve],
-  [/\.pdf$/, '', MOCHA.red],
-  [/(^\.git|\.patch$)/, '', MOCHA.peach],
+  [/\.html?$/, '', MOCHA.rosewater],
+  [/\.php$/, '', MOCHA.sapphire],
+  [/\.(png|jpe?g|gif|svg|webp|ico)$/, '', MOCHA.teal],
+  [/\.pdf$/, '', MOCHA.rosewater],
+  [/(^\.git|\.patch$)/, '', MOCHA.sky],
   [/(lock\.(yaml|json)|\.lock)$/, '', MOCHA.overlay],
   [/(^\.env|\.ya?ml$|\.toml$|\.config\.[cm]?js$|rc$)/, '', MOCHA.overlay],
 ]
@@ -812,6 +813,17 @@ export const register: Register = on => {
       </Box>
     )
     const windowLabel: Record<string, string> = { five_hour: '5h', seven_day: '7d' }
+    // largura útil do quadro (sem bordas nem margens); as barras encolhem até 4 células para
+    // as linhas não partirem
+    const inner = (e.props.bodyColumns ?? 40) - 4
+    const clamp = (value: number, max: number) => Math.max(4, Math.min(max, Math.floor(value)))
+    const ctxCells = clamp(inner - 15 - (modelName(usage.model) || '…').length - 1, 10)
+    // cada limite: etiqueta (5) + espaço + barra + percentagem (4); o custo pede 9 e é o que se
+    // omite quando nem com barras de 4 células cabe tudo na linha
+    const n = Math.max(usage.limits.length, 1)
+    const cellsFor = (spare: number) => (inner - spare - 2 * (n - 1)) / n - 10
+    const showCost = cellsFor(9) >= 4
+    const limitCells = clamp(cellsFor(showCost ? 9 : 0), 5)
 
     const header = (
         <Box
@@ -847,7 +859,7 @@ export const register: Register = on => {
             </Box>
             <Box flexShrink={1} overflow="hidden" columnGap={1}>
               <Text dimColor>ctx</Text>
-              {meter(usage.percent, 10)}
+              {meter(usage.percent, ctxCells)}
               <Text dimColor>{`(${100 - usage.percent}%)`}</Text>
             </Box>
           </Box>
@@ -858,15 +870,17 @@ export const register: Register = on => {
                   <Text dimColor>
                     {remaining(limit.resetsAt, now) || (windowLabel[limit.kind] ?? limit.kind)}
                   </Text>
-                  {meter(limit.percent)}
+                  {meter(limit.percent, limitCells)}
                 </Box>
               ))}
             </Box>
-            <Box flexShrink={0}>
-              <Text color={costColor} wrap="truncate">
-                {costEur === null ? '—' : `${costEur.toFixed(2).replace('.', ',')} €`}
-              </Text>
-            </Box>
+            {showCost && (
+              <Box flexShrink={0}>
+                <Text color={costColor} wrap="truncate">
+                  {costEur === null ? '—' : `${costEur.toFixed(2).replace('.', ',')} €`}
+                </Text>
+              </Box>
+            )}
           </Box>
         </Box>
     )
