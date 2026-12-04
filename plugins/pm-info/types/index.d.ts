@@ -23,6 +23,7 @@ declare module 'claude-code' {
       diff: string
       usage: Usage
       scroll: number
+      height: { header: number; rest: number }
     }
   }
 }

@@ -29,6 +29,8 @@ const DIFF_MAX = 120
 const NO_USAGE: Usage = { model: '', tokens: 0, percent: 0, window: 0, usd: null, limits: [] }
 // linhas do resto do painel escondidas acima, quando o quadro do topo está fixo
 const scrollAtom = atom({ plugin: 'pm-info', key: 'scroll' } as const, 0)
+// linhas do quadro do topo e do resto, calculadas no render para o scroll saber onde acaba
+const heightAtom = atom({ plugin: 'pm-info', key: 'height' } as const, { header: 5, rest: 0 })
 const usageAtom = atom({ plugin: 'pm-info', key: 'usage' } as const, NO_USAGE)
 // taxa USD->EUR usada quando o cache da status line não existe
 const USD_EUR = 0.91174
@@ -708,23 +710,11 @@ export const register: Register = on => {
     return ran
   })
 
-  // o corpo do painel cabe na janela, por isso o scroll é feito aqui: move só o resto
+  // o corpo do painel cabe na janela, por isso o scroll é feito aqui: move só o resto,
+  // até à altura calculada no último render (com a largura real do painel)
   on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const marks = await read($, marksAtom)
-    const files = await read($, filesAtom)
-    const open = await read($, openAtom)
-    const expanded = await read($, expandedAtom)
-    const picked = await read($, diffAtom)
-    const touched = Object.keys(marks).length
-    const shown = expanded ? touched : Math.min(touched, TOP_ROWS)
-    const inside = files.filter(path => !path.startsWith('/'))
-    const outside = Object.keys(marks).filter(path => path.startsWith('/'))
-    // estimativa por excesso das linhas do resto (contadores, atividade, diff, árvore, fora)
-    const rows =
-      3 + 3 + Math.max(shown, 1) + (picked ? DIFF_MAX + 3 : 0) +
-      3 + flatten(buildTree(inside, marks), marks, open).length +
-      (outside.length ? 3 + outside.length * 2 : 0) + 4
-    const max = Math.max(0, rows - Math.max(1, e.bodyRows - 5))
+    const { rest, header } = await read($, heightAtom)
+    const max = Math.max(0, rest - Math.max(1, e.bodyRows - header))
     await update($, scrollAtom, one => Math.max(0, Math.min(max, one + e.by)))
 
     return {}
@@ -1052,7 +1042,23 @@ export const register: Register = on => {
         </Box>
       )
     }
-    const offset = await read($, scrollAtom)
+    // altura do resto: bordas (2 por caixa), linhas que quebram em painéis estreitos e folga
+    const cols = Math.max(10, e.props.bodyColumns - 4)
+    const lines = (width: number) => Math.max(1, Math.ceil(width / cols))
+    const gap = e.surface === 'terminal' ? 0 : 1
+    const restRows =
+      3 +
+      2 + lines(30) + Math.max(shown.length, 1) +
+      (diffLines.length ? 3 + diffLines.length : 0) +
+      2 + 1 + rows.reduce((sum, row) => sum + (row.isDir ? lines(row.depth * 2 + row.name.length + 6) : 1), 0) +
+      (outside.length ? 3 + folders.length + outside.length : 0) +
+      gap * 4 + 2
+    const headerRows = 4 + lines((modelName(usage.model) || '…').length + 18) - 1 + gap
+    const offset = Math.min(await read($, scrollAtom), Math.max(0, restRows - (e.props.scroll.bodyRows - headerRows)))
+    const height = await read($, heightAtom)
+    if (height.header !== headerRows || height.rest !== restRows) {
+      await update($, heightAtom, () => ({ header: headerRows, rest: restRows }))
+    }
 
     return (
       <Box flexDirection="column" rowGap={e.surface === 'terminal' ? 0 : 1} height={e.props.scroll.bodyRows}>
