@@ -751,7 +751,8 @@ export const register: Register = on => {
     const marks = await read($, marksAtom)
     const rows = new Set([...files, ...Object.keys(marks)]).size
     const rest = 40 + Object.keys(marks).length * 3 + Math.ceil(rows * 2.5)
-    const max = Math.max(0, rest - Math.max(1, e.bodyRows - 6))
+    // o desenho limita ao valor exato; aqui só se evita acumular scroll sem fim
+    const max = Math.max(0, rest * 2)
     await update($, scrollAtom, one => Math.max(0, Math.min(max, one + e.by)))
 
     return {}
