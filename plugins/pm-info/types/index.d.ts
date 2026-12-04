@@ -1,4 +1,4 @@
-export type Kind = 'read' | 'changed' | 'created' | 'deleted'
+export type Kind = 'read' | 'changed' | 'created' | 'committed' | 'deleted'
 
 export type Usage = {
   model: string
@@ -23,7 +23,6 @@ declare module 'claude-code' {
       diff: string
       usage: Usage
       scroll: number
-      height: { header: number; rest: number }
     }
   }
 }

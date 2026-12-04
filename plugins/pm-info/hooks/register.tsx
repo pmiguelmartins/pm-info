@@ -29,8 +29,6 @@ const DIFF_MAX = 120
 const NO_USAGE: Usage = { model: '', tokens: 0, percent: 0, window: 0, usd: null, limits: [] }
 // linhas do resto do painel escondidas acima, quando o quadro do topo está fixo
 const scrollAtom = atom({ plugin: 'pm-info', key: 'scroll' } as const, 0)
-// linhas do quadro do topo e do resto, calculadas no render para o scroll saber onde acaba
-const heightAtom = atom({ plugin: 'pm-info', key: 'height' } as const, { header: 5, rest: 0 })
 const usageAtom = atom({ plugin: 'pm-info', key: 'usage' } as const, NO_USAGE)
 // taxa USD->EUR usada quando o cache da status line não existe
 const USD_EUR = 0.91174
@@ -53,12 +51,15 @@ const MOCHA = {
   surface: '#585b70',
 } as const
 
+// cor viva do nome, fundo escuro da linha e texto da etiqueta de cada estado
 const LOOK = {
-  read: { color: MOCHA.mauve },
-  changed: { color: MOCHA.peach },
-  created: { color: MOCHA.green },
-  deleted: { color: MOCHA.red },
+  read: { color: '#a78bfa', tint: '#2b2750', label: 'lê' },
+  changed: { color: '#f0a050', tint: '#3d2b1a', label: 'escreve' },
+  created: { color: '#5fd68a', tint: '#1d3b2a', label: 'novo' },
+  committed: { color: '#5fd68a', tint: '#1d3b2a', label: 'commit' },
+  deleted: { color: '#f07178', tint: '#3d1f26', label: 'apagado' },
 } as const
+const ON_COLOR = '#1e1e2e'
 
 // Ícones Nerd Font por tipo de ficheiro, com a cor habitual de cada tecnologia
 const FOLDER = { open: '', closed: '' }
@@ -87,13 +88,14 @@ function typeOf(name: string) {
 }
 
 // A cor de uma pasta é a do estado mais importante que tem lá dentro
-const RANK: Record<Kind, number> = { read: 1, changed: 2, created: 3, deleted: 4 }
+const RANK: Record<Kind, number> = { read: 1, committed: 2, changed: 3, created: 4, deleted: 5 }
 
 // Uma leitura nunca apaga a marca de uma alteração
 function merge(old: Kind | undefined, kind: Kind): Kind {
   if (kind === 'read') return old ?? 'read'
+  if (kind === 'committed') return 'committed'
   if (kind === 'changed') return old === 'created' ? 'created' : 'changed'
-  if (kind === 'created') return old === 'deleted' ? 'changed' : 'created'
+  if (kind === 'created') return old === 'deleted' || old === 'committed' ? 'changed' : 'created'
 
   return 'deleted'
 }
@@ -118,6 +120,22 @@ async function mark($: EngineInterface, found: [string, Kind][]) {
     found.filter(([, kind]) => kind !== 'deleted').map(([path]) => path),
   )
   if (found.some(([, kind]) => kind !== 'read')) await openOnce($)
+}
+
+// Os ficheiros alterados ou novos que o git já tem limpos (sem diferenças) entraram num commit
+async function markCommitted($: EngineInterface, root: string) {
+  const marks = await read($, marksAtom)
+  const found: [string, Kind][] = []
+  for (const [key, kind] of Object.entries(marks)) {
+    if (kind !== 'changed' && kind !== 'created') continue
+    const full = fullOf(key, root)
+    const cwd = full.slice(0, full.lastIndexOf('/')) || '/'
+    const tracked = await $.process.run(['git', 'ls-files', '--error-unmatch', '--', full], { cwd })
+    if (tracked.exitCode !== 0) continue
+    const status = await $.process.run(['git', 'status', '--porcelain', '--', full], { cwd })
+    if (status.exitCode === 0 && status.stdout.trim() === '') found.push([key, 'committed'])
+  }
+  await mark($, found)
 }
 
 // Abre o painel ao iniciar a sessão (ou na primeira alteração, se ainda não abriu); depois de
@@ -293,6 +311,7 @@ async function git($: EngineInterface, cwd: string, args: string[]) {
 // Linhas do diff de um ficheiro contra o último commit (ou contra vazio, se for novo)
 async function diffOf($: EngineInterface, full: string, kind: Kind) {
   if (kind === 'read') return ['Só foi lido: sem alterações.']
+  if (kind === 'committed') return ['Já entrou num commit.']
   const cwd = full.slice(0, full.lastIndexOf('/')) || '/'
   const target = await $.process.run(['git', 'diff', 'HEAD', '--', full], { cwd })
   let out = target.exitCode === 0 ? target.stdout : ''
@@ -702,6 +721,20 @@ export const register: Register = on => {
         await report($, error)
       }
     }
+    // um commit que correu bem: o que estava alterado ou novo e já está limpo passa a "commit"
+    if (
+      e.tool === 'Bash' &&
+      typeof input.command === 'string' &&
+      /\bgit\b[^|;&\n]*\bcommit\b/.test(input.command) &&
+      ran.deny === undefined &&
+      !ran.isError
+    ) {
+      try {
+        await markCommitted($, root)
+      } catch (error) {
+        await report($, error)
+      }
+    }
     if (ran.deny === undefined && !ran.isError && path) {
       if (isWrite) await mark($, [[path, existed ? 'changed' : 'created']])
       else if (e.tool === 'Read') await mark($, [[path, 'read']])
@@ -712,55 +745,78 @@ export const register: Register = on => {
   })
 
   // o corpo do painel cabe na janela, por isso o scroll é feito aqui: move só o resto,
-  // até à altura calculada no último render (com a largura real do painel)
+  // até a uma altura estimada (o render não pode gravar estado; ele próprio limita o deslocamento
+  // ao valor exato, por isso uma estimativa por excesso só dá uns toques sem efeito)
   on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { rest, header } = await read($, heightAtom)
-    const max = Math.max(0, rest - Math.max(1, e.bodyRows - header))
+    const files = await read($, filesAtom)
+    const marks = await read($, marksAtom)
+    const rows = new Set([...files, ...Object.keys(marks)]).size
+    const rest = 30 + Object.keys(marks).length + Math.ceil(rows * 1.5)
+    const max = Math.max(0, rest - Math.max(1, e.bodyRows - 6))
     await update($, scrollAtom, one => Math.max(0, Math.min(max, one + e.by)))
 
     return {}
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button } = $.ui.resolve(e)
-    const files = await read($, filesAtom)
-    const marks = await read($, marksAtom)
-    const open = await read($, openAtom)
-    const last = await read($, lastAtom)
-    const reading = await read($, readingAtom)
-    const expanded = await read($, expandedAtom)
-    const picked = await read($, diffAtom)
-    // o desenho é puro: não pode gravar a raiz, só lê
-    const root = (await read($, baseAtom)) || (await $.session.root())
-    const usage = await read($, usageAtom)
-    const home0 = (await $.env.get('HOME')) ?? ''
-    // taxa guardada pela status line ("AAAA-MM-DD taxa")
-    const rate = await $.fs
-      .read(`${home0}/.claude/usd_eur_rate`)
-      .then(text => Number(String(text).trim().split(/\s+/)[1]) || USD_EUR)
-      .catch(() => USD_EUR)
-    const diffLines = picked && marks[picked] ? await diffOf($, fullOf(picked, root), marks[picked]) : []
-    const home = (await $.env.get('HOME')) ?? ''
-    // uma leitura em curso passa à frente da última atividade
-    const lastLabel = marks[last] === 'read' ? 'Lido' : 'Último'
-    // os eliminados ficam fora da árvore
-    const all = [...new Set([...files, ...Object.keys(marks)])].filter(
-      path => marks[path] !== 'deleted',
-    )
-    // as chaves absolutas são de ficheiros fora do projeto: aparecem agrupados por pasta
-    const inside = all.filter(path => !path.startsWith('/'))
-    const outside = all.filter(path => path.startsWith('/')).sort((a, b) => a.localeCompare(b))
-    const folders = [...new Set(outside.map(parentOf))].sort((a, b) => a.localeCompare(b))
-    const rows = flatten(buildTree(inside, marks), marks, open)
-    const fileRow = (path: string, name: string, depth: number, kind?: Kind) => (
-      <Box key={`file:${path}`}>
+    try {
+      return await draw($, e)
+    } catch (error) {
+      // um erro ao desenhar não pode deixar o painel vazio sem explicação
+      const { Box, Text } = $.ui.resolve(e)
+
+      return (
+        <Box flexDirection="column">
+          <Text color="red">Erro no painel:</Text>
+          <Text>{error instanceof Error ? `${error.message}\n${error.stack ?? ''}` : String(error)}</Text>
+        </Box>
+      )
+    }
+  })
+}
+
+async function draw($: EngineInterface, e: any) {
+  const { Box, Text, Button } = $.ui.resolve(e)
+  const files = await read($, filesAtom)
+  const marks = await read($, marksAtom)
+  const open = await read($, openAtom)
+  const last = await read($, lastAtom)
+  const reading = await read($, readingAtom)
+  const expanded = await read($, expandedAtom)
+  const picked = await read($, diffAtom)
+  // o desenho é puro: não pode gravar a raiz, só lê
+  const root = (await read($, baseAtom)) || (await $.session.root())
+  const usage = await read($, usageAtom)
+  const home0 = (await $.env.get('HOME')) ?? ''
+  // taxa guardada pela status line ("AAAA-MM-DD taxa")
+  const rate = await $.fs
+    .read(`${home0}/.claude/usd_eur_rate`)
+    .then(text => Number(String(text).trim().split(/\s+/)[1]) || USD_EUR)
+    .catch(() => USD_EUR)
+  const diffLines = picked && marks[picked] ? await diffOf($, fullOf(picked, root), marks[picked]) : []
+  const home = (await $.env.get('HOME')) ?? ''
+  // uma leitura em curso passa à frente da última atividade
+  const lastLabel = marks[last] === 'read' ? 'Lido' : 'Último'
+  // os eliminados ficam fora da árvore
+  const all = [...new Set([...files, ...Object.keys(marks)])].filter(
+    path => marks[path] !== 'deleted',
+  )
+  // as chaves absolutas são de ficheiros fora do projeto: aparecem agrupados por pasta
+  const inside = all.filter(path => !path.startsWith('/'))
+  const outside = all.filter(path => path.startsWith('/')).sort((a, b) => a.localeCompare(b))
+  const folders = [...new Set(outside.map(parentOf))].sort((a, b) => a.localeCompare(b))
+  const rows = flatten(buildTree(inside, marks), marks, open)
+  // linha com fundo da cor do estado e etiqueta à direita; sem estado, texto neutro
+  const fileRow = (path: string, name: string, depth: number, kind?: Kind) => (
+    <Box key={`file:${path}`} flexDirection="row">
+      <Box flexGrow={1} flexShrink={1}>
         <Text wrap="truncate-end">
           <Text dimColor>{'│ '.repeat(depth)}</Text>
-          <Text color={kind ? typeOf(name).color : MOCHA.surface}>
+          <Text color={kind ? typeOf(name).color : MOCHA.overlay}>
             {typeOf(name).icon}{'  '}
           </Text>
           <Text
-            color={kind ? LOOK[kind].color : MOCHA.surface}
+            color={kind ? LOOK[kind].color : undefined}
             bold={kind !== undefined}
             inverse={path === last}
             strikethrough={kind === 'deleted'}
@@ -769,320 +825,341 @@ export const register: Register = on => {
           </Text>
         </Text>
       </Box>
-    )
-    const kinds = Object.keys(LOOK) as Kind[]
-    // do mais recente para o mais antigo, com os só lidos depois dos alterados, criados e
-    // eliminados, para o limite não os esconder
-    const touched = Object.entries(marks)
-      .reverse()
-      .sort(([, a], [, b]) => Number(a === 'read') - Number(b === 'read'))
-    // o limite nunca esconde um eliminado, que não aparece em mais lado nenhum
-    const top = touched.filter(([, kind], index) => index < TOP_ROWS || kind === 'deleted')
-    const hidden = touched.length - top.length
-    const shown = expanded ? touched : top
-    const count = (kind: Kind) => Object.values(marks).filter(one => one === kind).length
-
-    const now = await $.clock.now()
-    const costEur = usage.usd === null ? null : usage.usd * rate
-    const costColor =
-      costEur === null
-        ? MOCHA.overlay
-        : costEur > 10
-          ? MOCHA.red
-          : costEur > 5
-            ? MOCHA.peach
-            : costEur > 1
-              ? MOCHA.yellow
-              : undefined
-    // barra de `cells` células: ▰▰▱▱▱
-    const meter = (percent: number, cells = 5) => {
-      const filled = Math.round((Math.min(percent, 100) * cells) / 100)
-
-      return (
-        <Text wrap="truncate">
-          <Text color={levelColor(percent)}>{'▰'.repeat(filled)}</Text>
-          <Text dimColor>{'▱'.repeat(cells - filled)}</Text>
-          <Text>{` ${percent}%`}</Text>
-        </Text>
-      )
-    }
-    const board = (label: string, value: RenderChildren) => (
-      <Box key={label} flexDirection="row" justifyContent="space-between" columnGap={1}>
-        <Text dimColor>{label}</Text>
-        {value}
-      </Box>
-    )
-    const windowLabel: Record<string, string> = { five_hour: '5h', seven_day: '7d' }
-    // largura útil do quadro (sem bordas nem margens); as barras encolhem até 4 células para
-    // as linhas não partirem
-    const inner = (e.props.bodyColumns ?? 40) - 4
-    const clamp = (value: number, max: number) => Math.max(4, Math.min(max, Math.floor(value)))
-    const ctxCells = clamp(inner - 15 - (modelName(usage.model) || '…').length - 1, 10)
-    // cada limite: etiqueta (5) + espaço + barra + percentagem (4); o custo pede 9 e é o que se
-    // omite quando nem com barras de 4 células cabe tudo na linha
-    const n = Math.max(usage.limits.length, 1)
-    const cellsFor = (spare: number) => (inner - spare - 2 * (n - 1)) / n - 10
-    const showCost = cellsFor(9) >= 4
-    const limitCells = clamp(cellsFor(showCost ? 9 : 0), 5)
-
-    const header = (
-        <Box
-          flexShrink={0}
-          flexDirection="column"
-          position="relative"
-          borderStyle="round"
-          borderColor={MOCHA.surface}
-          paddingX={1}
-        >
-          {/* título dentro da borda de cima (╭── PM Info ───╮), por cima dela */}
-          <Box position="absolute" top={-1} left={-1} right={-1} flexDirection="row">
-            <Text color={MOCHA.surface}>╭── </Text>
-            <Box flexShrink={0}>
-              <Text bold color={MOCHA.mauve}>
-                {TITLE}
-              </Text>
-            </Box>
-            <Text color={MOCHA.surface}> </Text>
-            <Box flexGrow={1} flexShrink={1} overflow="hidden">
-              <Text color={MOCHA.surface} wrap="truncate">
-                {'─'.repeat(200)}
-              </Text>
-            </Box>
-            <Text color={MOCHA.surface}>╮</Text>
-          </Box>
-          {/* em painéis estreitos o ctx passa para a linha de baixo em vez de sair da caixa */}
-          <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={1}>
-            <Box flexShrink={1}>
-              <Text color={MOCHA.mauve} wrap="truncate">
-                {modelName(usage.model) || '…'}
-              </Text>
-            </Box>
-            <Box flexShrink={1} overflow="hidden" columnGap={1}>
-              <Text dimColor>ctx</Text>
-              {meter(usage.percent, ctxCells)}
-              <Text dimColor>{`(${100 - usage.percent}%)`}</Text>
-            </Box>
-          </Box>
-          <Box flexDirection="row" justifyContent="space-between" columnGap={1}>
-            <Box flexShrink={1} columnGap={2}>
-              {usage.limits.map(limit => (
-                <Box key={limit.kind} columnGap={1}>
-                  <Text dimColor>
-                    {remaining(limit.resetsAt, now) || (windowLabel[limit.kind] ?? limit.kind)}
-                  </Text>
-                  {meter(limit.percent, limitCells)}
-                </Box>
-              ))}
-            </Box>
-            {showCost && (
-              <Box flexShrink={0}>
-                <Text color={costColor} wrap="truncate">
-                  {costEur === null ? '—' : `${costEur.toFixed(2).replace('.', ',')} €`}
-                </Text>
-              </Box>
-            )}
-          </Box>
+      {kind && (
+        <Box flexShrink={0}>
+          <Text color={ON_COLOR} backgroundColor={LOOK[kind].color} bold>
+            {` ${LOOK[kind].label} `}
+          </Text>
         </Box>
-    )
-    const rest = (
-      <Box flexShrink={0} flexDirection="column" rowGap={e.surface === 'terminal' ? 0 : 1}>
-        <Box flexDirection="row" flexWrap="nowrap" columnGap={1}>
-          {kinds.map(kind => {
-            const total = count(kind)
+      )}
+    </Box>
+  )
+  const kinds: Kind[] = ['read', 'changed', 'created', 'deleted']
+  // do mais recente para o mais antigo, com os só lidos depois dos alterados, criados e
+  // eliminados, para o limite não os esconder
+  const touched = Object.entries(marks)
+    .reverse()
+    .sort(([, a], [, b]) => Number(a === 'read') - Number(b === 'read'))
+  // o limite nunca esconde um eliminado, que não aparece em mais lado nenhum
+  const top = touched.filter(([, kind], index) => index < TOP_ROWS || kind === 'deleted')
+  const hidden = touched.length - top.length
+  const shown = expanded ? touched : top
+  // o que entrou num commit conta como novo: as duas têm a mesma cor
+  const count = (kind: Kind) =>
+    Object.values(marks).filter(one => one === kind || (kind === 'created' && one === 'committed'))
+      .length
 
-            return (
-              <Box
-                flexDirection="column"
-                alignItems="center"
-                flexGrow={1}
-                flexShrink={1}
-                borderStyle="round"
-                borderColor={total > 0 ? LOOK[kind].color : MOCHA.surface}
-              >
-                <Text
-                  color={LOOK[kind].color}
-                  bold={total > 0}
-                  dimColor={total === 0}
-                  wrap="truncate"
-                >
-                  {total}
-                </Text>
-              </Box>
-            )
-          })}
-        </Box>
-        <Box flexDirection="column" borderStyle="round" borderColor={MOCHA.mauve} paddingX={1}>
-          <Box flexDirection="row" columnGap={2}>
-            <Text bold color={MOCHA.mauve} wrap="truncate-end">
-              {'\uf1da'}  Atividade na sessão ({touched.length})
+  const now = await $.clock.now()
+  const costEur = usage.usd === null ? null : usage.usd * rate
+  const costColor =
+    costEur === null
+      ? MOCHA.overlay
+      : costEur > 10
+        ? MOCHA.red
+        : costEur > 5
+          ? MOCHA.peach
+          : costEur > 1
+            ? MOCHA.yellow
+            : undefined
+  // barra de `cells` células: ▰▰▱▱▱
+  const meter = (percent: number, cells = 5) => {
+    const filled = Math.round((Math.min(percent, 100) * cells) / 100)
+
+    return (
+      <Text wrap="truncate">
+        <Text color={levelColor(percent)}>{'▰'.repeat(filled)}</Text>
+        <Text dimColor>{'▱'.repeat(cells - filled)}</Text>
+        <Text>{` ${percent}%`}</Text>
+      </Text>
+    )
+  }
+  const board = (label: string, value: RenderChildren) => (
+    <Box key={label} flexDirection="row" justifyContent="space-between" columnGap={1}>
+      <Text dimColor>{label}</Text>
+      {value}
+    </Box>
+  )
+  const windowLabel: Record<string, string> = { five_hour: '5h', seven_day: '7d' }
+  // largura útil do quadro (sem bordas nem margens); as barras encolhem até 4 células para
+  // as linhas não partirem
+  const inner = (e.props.bodyColumns ?? 40) - 4
+  const clamp = (value: number, max: number) => Math.max(4, Math.min(max, Math.floor(value)))
+  const ctxCells = clamp(inner - 15 - (modelName(usage.model) || '…').length - 1, 10)
+  // cada limite: etiqueta (5) + espaço + barra + percentagem (4); o custo pede 9 e é o que se
+  // omite quando nem com barras de 4 células cabe tudo na linha
+  const n = Math.max(usage.limits.length, 1)
+  const cellsFor = (spare: number) => (inner - spare - 2 * (n - 1)) / n - 10
+  const showCost = cellsFor(9) >= 4
+  const limitCells = clamp(cellsFor(showCost ? 9 : 0), 5)
+
+  const header = (
+      <Box
+        flexShrink={0}
+        flexDirection="column"
+        position="relative"
+        borderStyle="round"
+        borderColor={MOCHA.surface}
+        paddingX={1}
+      >
+        {/* título dentro da borda de cima (╭── PM Info ───╮), por cima dela */}
+        <Box position="absolute" top={-1} left={-1} right={-1} flexDirection="row">
+          <Text color={MOCHA.surface}>╭── </Text>
+          <Box flexShrink={0}>
+            <Text bold color={MOCHA.mauve}>
+              {TITLE}
             </Text>
-            {hidden > 0 && (
-              <Box flexShrink={0}>
-                <Button
-                  key="expand"
-                  plain
-                  label={expanded ? '▾ Mostrar menos' : `+ (mais ${hidden})`}
-                  onPress={async () => {
-                    await update($, expandedAtom, () => !expanded)
-                  }}
-                />
-              </Box>
-            )}
           </Box>
-          {touched.length === 0 && <Text dimColor>Nenhum ficheiro lido ou alterado.</Text>}
-          {shown.map(([path, kind]) => {
-            const name = path.slice(path.lastIndexOf('/') + 1)
-
-            return (
-              <Box key={`act:${path}`} flexDirection="row" flexWrap="nowrap" height={1}>
-                <Box flexShrink={0}>
-                  <Text wrap="truncate-end">
-                    <Text color={typeOf(name).color}>
-                      {typeOf(name).icon}
-                      {'  '}
-                    </Text>
-                  </Text>
-                </Box>
-                <Box flexShrink={0}>
-                  <Button
-                    key={`pick:${path}`}
-                    plain
-                    label={name}
-                    onPress={async () => {
-                      await update($, diffAtom, one => (one === path ? '' : path))
-                    }}
-                  >
-                    <Text color={LOOK[kind].color}>{name}</Text>
-                  </Button>
-                </Box>
-                <Box flexShrink={1} flexGrow={1}>
-                  <Text wrap="truncate-end" dimColor>
-                    {' '}
-                    {short(parentOf(path), home)}
-                  </Text>
-                </Box>
-              </Box>
-            )
-          })}
-          {picked !== '' && marks[picked] && (
-            <Box flexDirection="column" borderStyle="round" borderColor={MOCHA.surface} paddingX={1}>
-              <Box flexDirection="row" columnGap={2}>
-                <Text bold wrap="truncate-start">
-                  Diff: {picked}
+          <Text color={MOCHA.surface}> </Text>
+          <Box flexGrow={1} flexShrink={1} overflow="hidden">
+            <Text color={MOCHA.surface} wrap="truncate">
+              {'─'.repeat(200)}
+            </Text>
+          </Box>
+          <Text color={MOCHA.surface}>╮</Text>
+        </Box>
+        {/* em painéis estreitos o ctx passa para a linha de baixo em vez de sair da caixa */}
+        <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={1}>
+          <Box flexShrink={1}>
+            <Text color={MOCHA.mauve} wrap="truncate">
+              {modelName(usage.model) || '…'}
+            </Text>
+          </Box>
+          <Box flexShrink={1} overflow="hidden" columnGap={1}>
+            <Text dimColor>ctx</Text>
+            {meter(usage.percent, ctxCells)}
+            <Text dimColor>{`(${100 - usage.percent}%)`}</Text>
+          </Box>
+        </Box>
+        <Box flexDirection="row" justifyContent="space-between" columnGap={1}>
+          <Box flexShrink={1} columnGap={2}>
+            {usage.limits.map(limit => (
+              <Box key={limit.kind} columnGap={1}>
+                <Text dimColor>
+                  {remaining(limit.resetsAt, now) || (windowLabel[limit.kind] ?? limit.kind)}
                 </Text>
-                <Button
-                  plain
-                  label="✕"
-                  onPress={async () => {
-                    await update($, diffAtom, () => '')
-                  }}
-                />
+                {meter(limit.percent, limitCells)}
               </Box>
-              {diffLines.map((line, index) => (
-                <Text
-                  key={`diff:${index}`}
-                  wrap="truncate-end"
-                  color={
-                    line.startsWith('+') && !line.startsWith('+++')
-                      ? MOCHA.green
-                      : line.startsWith('-') && !line.startsWith('---')
-                        ? MOCHA.red
-                        : line.startsWith('@@')
-                          ? MOCHA.blue
-                          : undefined
-                  }
-                  dimColor={line.startsWith('---') || line.startsWith('+++')}
-                >
-                  {line}
-                </Text>
-              ))}
+            ))}
+          </Box>
+          {showCost && (
+            <Box flexShrink={0}>
+              <Text color={costColor} wrap="truncate">
+                {costEur === null ? '—' : `${costEur.toFixed(2).replace('.', ',')} €`}
+              </Text>
             </Box>
           )}
         </Box>
-        <Box flexDirection="column" borderStyle="round" borderColor={MOCHA.surface} paddingX={1}>
-          <Text bold>
-            {FOLDER.open}  Projeto
+      </Box>
+  )
+  const rest = (
+    <Box flexShrink={0} flexDirection="column" rowGap={e.surface === 'terminal' ? 0 : 1}>
+      <Box flexDirection="row" flexWrap="nowrap" columnGap={1}>
+        {kinds.map(kind => {
+          const total = count(kind)
+
+          return (
+            <Box
+              flexDirection="column"
+              alignItems="center"
+              flexGrow={1}
+              flexShrink={1}
+              borderStyle="round"
+              borderColor={total > 0 ? LOOK[kind].color : MOCHA.surface}
+            >
+              <Text
+                color={LOOK[kind].color}
+                bold={total > 0}
+                dimColor={total === 0}
+                wrap="truncate"
+              >
+                {total}
+              </Text>
+            </Box>
+          )
+        })}
+      </Box>
+      <Box flexDirection="column" borderStyle="round" borderColor={MOCHA.mauve} paddingX={1}>
+        <Box flexDirection="row" columnGap={2}>
+          <Text bold color={MOCHA.mauve} wrap="truncate-end">
+            {'\uf1da'}  Atividade na sessão ({touched.length})
           </Text>
-          {rows.map(row =>
-            row.isDir ? (
-              <Box flexDirection="row">
-                <Text dimColor>{'│ '.repeat(row.depth)}</Text>
+          {hidden > 0 && (
+            <Box flexShrink={0}>
+              <Button
+                key="expand"
+                plain
+                label={expanded ? '▾ Mostrar menos' : `+ (mais ${hidden})`}
+                onPress={async () => {
+                  await update($, expandedAtom, () => !expanded)
+                }}
+              />
+            </Box>
+          )}
+        </Box>
+        {touched.length === 0 && <Text dimColor>Nenhum ficheiro lido ou alterado.</Text>}
+        {shown.map(([path, kind]) => {
+          const name = path.slice(path.lastIndexOf('/') + 1)
+
+          return (
+            <Box
+              key={`act:${path}`}
+              flexDirection="row"
+              flexWrap="nowrap"
+              height={1}
+            >
+              <Box flexShrink={0}>
+                <Text wrap="truncate-end">
+                  <Text color={typeOf(name).color}>
+                    {typeOf(name).icon}
+                    {'  '}
+                  </Text>
+                </Text>
+              </Box>
+              <Box flexShrink={0}>
                 <Button
-                  key={`dir:${row.path}`}
+                  key={`pick:${path}`}
                   plain
-                  label={`${row.isOpen ? '▾' : '▸'} ${row.isOpen ? FOLDER.open : FOLDER.closed}  ${row.name}`}
+                  label={name}
                   onPress={async () => {
-                    await update($, openAtom, one => ({ ...one, [row.path]: !row.isOpen }))
+                    await update($, diffAtom, one => (one === path ? '' : path))
                   }}
                 >
-                  <Text color={row.kind ? LOOK[row.kind].color : MOCHA.surface}>
-                    {`${row.isOpen ? '▾' : '▸'} ${row.isOpen ? FOLDER.open : FOLDER.closed}  ${row.name}`}
-                  </Text>
+                  <Text color={LOOK[kind].color}>{name}</Text>
                 </Button>
               </Box>
-            ) : (
-              fileRow(row.path, row.name, row.depth, row.kind)
-            ),
-          )}
-        </Box>
-        {outside.length > 0 && (
-          <Box flexDirection="column" borderStyle="round" borderColor={MOCHA.surface} paddingX={1}>
-            <Text bold>
-              {FOLDER.open}  Fora do projeto
-            </Text>
-            {folders.map(folder => (
-              <Box key={`out:${folder}`} flexDirection="column">
-                <Text wrap="truncate-start">
-                  {FOLDER.open}  {short(folder || '/', home)}
+              <Box flexShrink={1} flexGrow={1}>
+                <Text wrap="truncate-end" dimColor>
+                  {' '}
+                  {short(parentOf(path), home)}
                 </Text>
-                {outside
-                  .filter(path => parentOf(path) === folder)
-                  .map(path =>
-                    fileRow(path, path.slice(path.lastIndexOf('/') + 1), 1, marks[path]),
-                  )}
               </Box>
+              <Box flexShrink={0}>
+                <Text color={ON_COLOR} backgroundColor={LOOK[kind].color} bold>
+                  {` ${LOOK[kind].label} `}
+                </Text>
+              </Box>
+            </Box>
+          )
+        })}
+        {picked !== '' && marks[picked] && (
+          <Box flexDirection="column" borderStyle="round" borderColor={MOCHA.surface} paddingX={1}>
+            <Box flexDirection="row" columnGap={2}>
+              <Text bold wrap="truncate-start">
+                Diff: {picked}
+              </Text>
+              <Button
+                plain
+                label="✕"
+                onPress={async () => {
+                  await update($, diffAtom, () => '')
+                }}
+              />
+            </Box>
+            {diffLines.map((line, index) => (
+              <Text
+                key={`diff:${index}`}
+                wrap="truncate-end"
+                color={
+                  line.startsWith('+') && !line.startsWith('+++')
+                    ? MOCHA.green
+                    : line.startsWith('-') && !line.startsWith('---')
+                      ? MOCHA.red
+                      : line.startsWith('@@')
+                        ? MOCHA.blue
+                        : undefined
+                }
+                dimColor={line.startsWith('---') || line.startsWith('+++')}
+              >
+                {line}
+              </Text>
             ))}
           </Box>
         )}
       </Box>
-    )
-    // docado, o quadro do topo fica fixo e só o resto faz scroll (ver o hook de ui.scroll)
-    const isPinned = e.props.placement !== 'inline' && e.props.placement !== 'widget'
-    if (!isPinned) {
-      return (
-        <Box flexDirection="column" rowGap={e.surface === 'terminal' ? 0 : 1}>
-          {header}
-          {rest}
+      <Box flexDirection="column" borderStyle="round" borderColor={MOCHA.surface} paddingX={1}>
+        <Text bold>
+          {FOLDER.open}  Projeto
+        </Text>
+        {rows.map(row =>
+          row.isDir ? (
+            <Box flexDirection="row">
+              <Text dimColor>{'│ '.repeat(row.depth)}</Text>
+              <Button
+                key={`dir:${row.path}`}
+                plain
+                label={`${row.isOpen ? '▾' : '▸'} ${row.isOpen ? FOLDER.open : FOLDER.closed}  ${row.name}`}
+                onPress={async () => {
+                  await update($, openAtom, one => ({ ...one, [row.path]: !row.isOpen }))
+                }}
+              >
+                <Text>
+                  {`${row.isOpen ? '▾' : '▸'} ${row.isOpen ? FOLDER.open : FOLDER.closed}  ${row.name}`}
+                </Text>
+              </Button>
+            </Box>
+          ) : (
+            fileRow(row.path, row.name, row.depth, row.kind)
+          ),
+        )}
+      </Box>
+      {outside.length > 0 && (
+        <Box flexDirection="column" borderStyle="round" borderColor={MOCHA.surface} paddingX={1}>
+          <Text bold>
+            {FOLDER.open}  Fora do projeto
+          </Text>
+          {folders.map(folder => (
+            <Box key={`out:${folder}`} flexDirection="column">
+              <Text wrap="truncate-start">
+                {FOLDER.open}  {short(folder || '/', home)}
+              </Text>
+              {outside
+                .filter(path => parentOf(path) === folder)
+                .map(path =>
+                  fileRow(path, path.slice(path.lastIndexOf('/') + 1), 1, marks[path]),
+                )}
+            </Box>
+          ))}
         </Box>
-      )
-    }
-    // altura do resto: bordas (2 por caixa), linhas que quebram em painéis estreitos e folga
-    const cols = Math.max(10, e.props.bodyColumns - 4)
-    const lines = (width: number) => Math.max(1, Math.ceil(width / cols))
-    const gap = e.surface === 'terminal' ? 0 : 1
-    const restRows =
-      3 +
-      2 + lines(30) + Math.max(shown.length, 1) +
-      (diffLines.length ? 3 + diffLines.length : 0) +
-      2 + 1 + rows.reduce((sum, row) => sum + (row.isDir ? lines(row.depth * 2 + row.name.length + 6) : 1), 0) +
-      (outside.length ? 3 + folders.length + outside.length : 0) +
-      gap * 4 + 6
-    const headerRows = 4 + lines((modelName(usage.model) || '…').length + 18) - 1 + gap
-    const offset = Math.min(await read($, scrollAtom), Math.max(0, restRows - (e.props.scroll.bodyRows - headerRows)))
-    const height = await read($, heightAtom)
-    if (height.header !== headerRows || height.rest !== restRows) {
-      await update($, heightAtom, () => ({ header: headerRows, rest: restRows }))
-    }
-
+      )}
+    </Box>
+  )
+  // docado, o quadro do topo fica fixo e só o resto faz scroll (ver o hook de ui.scroll)
+  const bodyRows = e.props.scroll?.bodyRows
+  const isPinned =
+    e.props.placement !== 'inline' &&
+    e.props.placement !== 'widget' &&
+    typeof bodyRows === 'number' &&
+    bodyRows > 0
+  if (!isPinned) {
     return (
-      <Box flexDirection="column" rowGap={e.surface === 'terminal' ? 0 : 1} height={e.props.scroll.bodyRows}>
+      <Box flexDirection="column" rowGap={e.surface === 'terminal' ? 0 : 1}>
         {header}
-        <Box flexGrow={1} flexShrink={1} position="relative" overflow="hidden">
-          <Box position="absolute" top={-offset} left={0} right={0} flexDirection="column">
-            {rest}
-          </Box>
-        </Box>
+        {rest}
       </Box>
     )
-  })
+  }
+  // altura do resto: bordas (2 por caixa), linhas que quebram em painéis estreitos e folga
+  const cols = Math.max(10, (e.props.bodyColumns ?? 40) - 4)
+  const lines = (width: number) => Math.max(1, Math.ceil(width / cols))
+  const gap = e.surface === 'terminal' ? 0 : 1
+  const restRows =
+    3 +
+    2 + lines(30) + Math.max(shown.length, 1) +
+    (diffLines.length ? 3 + diffLines.length : 0) +
+    2 + 1 + rows.reduce((sum, row) => sum + (row.isDir ? lines(row.depth * 2 + row.name.length + 6) : 1), 0) +
+    (outside.length ? 3 + folders.length + outside.length : 0) +
+    gap * 4 + 6
+  const headerRows = 4 + lines((modelName(usage.model) || '…').length + 18) - 1 + gap
+  const offset = Math.min(await read($, scrollAtom), Math.max(0, restRows - (bodyRows - headerRows)))
+
+  return (
+    <Box flexDirection="column" rowGap={e.surface === 'terminal' ? 0 : 1} height={bodyRows}>
+      {header}
+      <Box flexGrow={1} flexShrink={1} position="relative" overflow="hidden">
+        <Box position="absolute" top={-offset} left={0} right={0} flexDirection="column">
+          {rest}
+        </Box>
+      </Box>
+    </Box>
+  )
 }
