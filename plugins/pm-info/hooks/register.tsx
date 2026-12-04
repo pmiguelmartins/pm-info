@@ -750,7 +750,7 @@ export const register: Register = on => {
     const files = await read($, filesAtom)
     const marks = await read($, marksAtom)
     const rows = new Set([...files, ...Object.keys(marks)]).size
-    const rest = 30 + Object.keys(marks).length + Math.ceil(rows * 1.5)
+    const rest = 40 + Object.keys(marks).length * 3 + Math.ceil(rows * 2.5)
     const max = Math.max(0, rest - Math.max(1, e.bodyRows - 6))
     await update($, scrollAtom, one => Math.max(0, Math.min(max, one + e.by)))
 
@@ -1015,7 +1015,9 @@ async function draw($: EngineInterface, e: any) {
                     await update($, diffAtom, one => (one === path ? '' : path))
                   }}
                 >
-                  <Text color={LOOK[kind].color}>{name}</Text>
+                  <Text color={LOOK[kind].color} wrap="truncate-end">
+                    {name}
+                  </Text>
                 </Button>
               </Box>
               <Box flexShrink={1} flexGrow={1}>
@@ -1068,8 +1070,8 @@ async function draw($: EngineInterface, e: any) {
         </Text>
         {rows.map(row =>
           row.isDir ? (
-            <Box flexDirection="row">
-              <Text dimColor>{'│ '.repeat(row.depth)}</Text>
+            <Box key={`row:${row.path}`} flexDirection="row" flexWrap="nowrap">
+              <Text dimColor wrap="truncate-end">{'│ '.repeat(row.depth)}</Text>
               <Button
                 key={`dir:${row.path}`}
                 plain
@@ -1078,7 +1080,7 @@ async function draw($: EngineInterface, e: any) {
                   await update($, openAtom, one => ({ ...one, [row.path]: !row.isOpen }))
                 }}
               >
-                <Text>
+                <Text wrap="truncate-end">
                   {`${row.isOpen ? '▾' : '▸'} ${row.isOpen ? FOLDER.open : FOLDER.closed}  ${row.name}`}
                 </Text>
               </Button>
