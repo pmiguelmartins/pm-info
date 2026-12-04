@@ -1137,15 +1137,15 @@ async function draw($: EngineInterface, e: any) {
     (diffLines.length ? 3 + diffLines.length : 0) +
     2 + 1 + rows.reduce((sum, row) => sum + (row.isDir ? lines(row.depth * 2 + row.name.length + 6) : 1), 0) +
     (outside.length ? 3 + folders.length + outside.length : 0) +
-    gap * 4 + 14
+    gap * 4 + 2
   const headerRows = 4 + lines((modelName(usage.model) || '…').length + 18) - 1 + gap
   const offset = Math.min(await read($, scrollAtom), Math.max(0, restRows - (bodyRows - headerRows)))
 
   return (
     <Box flexDirection="column" rowGap={e.surface === 'terminal' ? 0 : 1} height={bodyRows}>
       {header}
-      <Box flexGrow={1} flexShrink={1} position="relative" overflow="hidden">
-        <Box position="absolute" top={-offset} left={0} right={0} flexDirection="column">
+      <Box flexGrow={1} flexShrink={1} overflow="hidden">
+        <Box flexShrink={0} marginTop={-offset} flexDirection="column">
           {rest}
         </Box>
       </Box>
