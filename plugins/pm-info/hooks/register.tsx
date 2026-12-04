@@ -1052,7 +1052,7 @@ export const register: Register = on => {
       (diffLines.length ? 3 + diffLines.length : 0) +
       2 + 1 + rows.reduce((sum, row) => sum + (row.isDir ? lines(row.depth * 2 + row.name.length + 6) : 1), 0) +
       (outside.length ? 3 + folders.length + outside.length : 0) +
-      gap * 4 + 2
+      gap * 4 + 6
     const headerRows = 4 + lines((modelName(usage.model) || '…').length + 18) - 1 + gap
     const offset = Math.min(await read($, scrollAtom), Math.max(0, restRows - (e.props.scroll.bodyRows - headerRows)))
     const height = await read($, heightAtom)
