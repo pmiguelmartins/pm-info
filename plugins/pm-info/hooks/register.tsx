@@ -552,6 +552,10 @@ function retryRefresh($: EngineInterface) {
   })().catch(() => undefined)
 }
 
+// Último modelo e limites conhecidos: o estado da sessão começa vazio após `/new` e `/clear`, e o
+// motor só volta a dar modelo e limites depois da primeira resposta; guardam-se também no armazém
+const lastKnown: { model: string; limits: Usage['limits'] } = { model: '', limits: [] }
+
 // guarda o que a status bar mostra; o desenho lê daqui e redesenha quando muda
 async function measure($: EngineInterface): Promise<boolean> {
   // sem dados de uso (anfitrião sem registo de custos, por exemplo) o quadro fica vazio
@@ -560,20 +564,31 @@ async function measure($: EngineInterface): Promise<boolean> {
   const raw = String((await $.session.model().catch(() => '')) ?? '').trim()
   // só aceita nomes de modelo (sem espaços); após `/new` pode vir texto de ajuda ou vazio
   const valid = /^[\w.\-[\]/:]+$/.test(raw) ? raw : ''
-  await update($, usageAtom, old => ({
-    model: valid || old.model,
+  // o `/new` pode reiniciar o módulo: recupera do armazém o que já se conhecia
+  if (!lastKnown.model && !lastKnown.limits.length) {
+    const saved = (await $.store.get('usage:last').catch(() => undefined)) as
+      | typeof lastKnown
+      | undefined
+    if (saved) Object.assign(lastKnown, saved)
+  }
+  if (valid) lastKnown.model = valid
+  if (usage.rateLimits.length) {
+    lastKnown.limits = usage.rateLimits.map(one => ({
+      kind: one.kind,
+      percent: Math.round(one.percentUsed),
+      resetsAt: one.resetsAt,
+    }))
+  }
+  if (valid || usage.rateLimits.length) {
+    await $.store.set('usage:last', lastKnown).catch(() => undefined)
+  }
+  await update($, usageAtom, () => ({
+    model: lastKnown.model,
     tokens: usage.context.tokens ?? 0,
     percent: Math.min(100, Math.round(usage.context.percent ?? 0)),
     window: usage.context.window,
     usd: usage.cost ? usage.cost.usd : null,
-    // após `/new` os limites chegam vazios até haver uma resposta: mantém os últimos conhecidos
-    limits: usage.rateLimits.length
-      ? usage.rateLimits.map(one => ({
-          kind: one.kind,
-          percent: Math.round(one.percentUsed),
-          resetsAt: one.resetsAt,
-        }))
-      : old.limits,
+    limits: lastKnown.limits,
   }))
 
   return true
