@@ -553,23 +553,43 @@ function retryRefresh($: EngineInterface) {
 }
 
 // guarda o que a status bar mostra; o desenho lê daqui e redesenha quando muda
-async function measure($: EngineInterface) {
+async function measure($: EngineInterface): Promise<boolean> {
   // sem dados de uso (anfitrião sem registo de custos, por exemplo) o quadro fica vazio
   const usage = await $.session.usage().catch(() => undefined)
-  if (!usage) return
-  const model = await $.session.model().catch(() => '')
-  await update($, usageAtom, () => ({
-    model,
+  if (!usage) return false
+  const raw = String((await $.session.model().catch(() => '')) ?? '').trim()
+  // só aceita nomes de modelo (sem espaços); após `/new` pode vir texto de ajuda ou vazio
+  const valid = /^[\w.\-[\]/:]+$/.test(raw) ? raw : ''
+  await update($, usageAtom, old => ({
+    model: valid || old.model,
     tokens: usage.context.tokens ?? 0,
     percent: Math.min(100, Math.round(usage.context.percent ?? 0)),
     window: usage.context.window,
     usd: usage.cost ? usage.cost.usd : null,
-    limits: usage.rateLimits.map(one => ({
-      kind: one.kind,
-      percent: Math.round(one.percentUsed),
-      resetsAt: one.resetsAt,
-    })),
+    // após `/new` os limites chegam vazios até haver uma resposta: mantém os últimos conhecidos
+    limits: usage.rateLimits.length
+      ? usage.rateLimits.map(one => ({
+          kind: one.kind,
+          percent: Math.round(one.percentUsed),
+          resetsAt: one.resetsAt,
+        }))
+      : old.limits,
   }))
+
+  return true
+}
+
+// Sessão nova (`/new`, `/clear`): os dados de uso podem demorar a existir; repete até aparecerem
+function retryMeasure($: EngineInterface) {
+  void (async () => {
+    for (let n = 0; n < 30; n += 1) {
+      if (await measure($)) {
+        const now = await read($, usageAtom)
+        if (now.model && now.limits.length) return
+      }
+      await $.clock.sleep(1000)
+    }
+  })().catch(() => undefined)
 }
 
 // claude-sonnet-5-5 -> Sonnet 5.5 (o nome que a status bar mostrava); o que não encaixa fica igual
@@ -628,6 +648,7 @@ export const register: Register = on => {
         await $.clock.sleep(500)
         await refresh($)
         retryRefresh($)
+        retryMeasure($)
       })().catch(() => undefined)
     }
 
