@@ -40,6 +40,8 @@ const MOCHA = {
   mauve: '#cba6f7',
   red: '#f38ba8',
   peach: '#fab387',
+  orange: '#ff9e3b',
+  white: '#ffffff',
   yellow: '#f9e2af',
   green: '#a6e3a1',
   teal: '#94e2d5',
@@ -876,14 +878,19 @@ async function draw($: EngineInterface, e: any) {
   // largura útil do quadro (sem bordas nem margens); as barras encolhem até 4 células para
   // as linhas não partirem
   const inner = (e.props.bodyColumns ?? 40) - 4
-  const clamp = (value: number, max: number) => Math.max(4, Math.min(max, Math.floor(value)))
-  const ctxCells = clamp(inner - 15 - (modelName(usage.model) || '…').length - 1, 10)
+  const clamp = (value: number, max: number) => Math.max(5, Math.min(max, Math.floor(value)))
+  const ctxRaw = inner - 15 - (modelName(usage.model) || '…').length - 1
+  const ctxCells = clamp(ctxRaw, 10)
+  // nem com a barra a 5 células cabe: o ctx passa para uma segunda linha
+  const ctxWraps = ctxRaw < 5
   // cada limite: etiqueta (5) + espaço + barra + percentagem (4); o custo pede 9 e é o que se
   // omite quando nem com barras de 4 células cabe tudo na linha
   const n = Math.max(usage.limits.length, 1)
   const cellsFor = (spare: number) => (inner - spare - 2 * (n - 1)) / n - 10
-  const showCost = cellsFor(9) >= 4
+  const showCost = cellsFor(9) >= 5
   const limitCells = clamp(cellsFor(showCost ? 9 : 0), 5)
+  // sem custo e com barras a 5 ainda não cabe: os limites partem em duas linhas
+  const limitsWrap = cellsFor(0) < 5
 
   const header = (
       <Box
@@ -913,7 +920,7 @@ async function draw($: EngineInterface, e: any) {
         {/* em painéis estreitos o ctx passa para a linha de baixo em vez de sair da caixa */}
         <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={1}>
           <Box flexShrink={1}>
-            <Text color={MOCHA.mauve} wrap="truncate">
+            <Text color={MOCHA.orange} wrap="truncate">
               {modelName(usage.model) || '…'}
             </Text>
           </Box>
@@ -924,7 +931,7 @@ async function draw($: EngineInterface, e: any) {
           </Box>
         </Box>
         <Box flexDirection="row" justifyContent="space-between" columnGap={1}>
-          <Box flexShrink={1} columnGap={2}>
+          <Box flexShrink={1} columnGap={2} flexWrap={limitsWrap ? 'wrap' : 'nowrap'}>
             {usage.limits.map(limit => (
               <Box key={limit.kind} columnGap={1}>
                 <Text dimColor>
@@ -972,7 +979,7 @@ async function draw($: EngineInterface, e: any) {
       </Box>
       <Box flexDirection="column" borderStyle="round" borderColor={MOCHA.mauve} paddingX={1}>
         <Box flexDirection="row" columnGap={2}>
-          <Text bold color={MOCHA.mauve} wrap="truncate-end">
+          <Text bold color={MOCHA.white} wrap="truncate-end">
             {'\uf1da'}  Atividade na sessão ({touched.length})
           </Text>
           {hidden > 0 && (
@@ -1138,7 +1145,7 @@ async function draw($: EngineInterface, e: any) {
     2 + 1 + rows.reduce((sum, row) => sum + (row.isDir ? lines(row.depth * 2 + row.name.length + 6) : 1), 0) +
     (outside.length ? 3 + folders.length + outside.length : 0) +
     gap * 4 + 2
-  const headerRows = 4 + lines((modelName(usage.model) || '…').length + 18) - 1 + gap
+  const headerRows = 4 + (ctxWraps ? 1 : 0) + (limitsWrap ? 1 : 0) + gap
   const offset = Math.min(await read($, scrollAtom), Math.max(0, restRows - (bodyRows - headerRows)))
 
   return (
