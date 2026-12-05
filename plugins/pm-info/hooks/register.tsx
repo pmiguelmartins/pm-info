@@ -63,8 +63,22 @@ const LOOK = {
 } as const
 
 // Ícones Nerd Font por tipo de ficheiro, com a cor habitual de cada tecnologia
-const FOLDER = { open: '', closed: '' }
-const OTHER = { icon: '', color: MOCHA.overlay }
+// na app desktop não há Nerd Font: nesse caso usam-se símbolos Unicode/emoji comuns
+let PLAIN = false
+const FOLDER = {
+  get open() {
+    return PLAIN ? '📂' : '\uf07c'
+  },
+  get closed() {
+    return PLAIN ? '📁' : '\uf07b'
+  },
+}
+const OTHER = {
+  get icon() {
+    return PLAIN ? '📄' : '\uf15b'
+  },
+  color: MOCHA.overlay,
+}
 const TYPES: [RegExp, string, string][] = [
   [/\.vue$/, '', MOCHA.teal],
   [/\.[cm]?js$/, '', MOCHA.yellow],
@@ -85,7 +99,7 @@ const TYPES: [RegExp, string, string][] = [
 function typeOf(name: string) {
   const found = [...TYPES].reverse().find(([pattern]) => pattern.test(name))
 
-  return found ? { icon: found[1], color: found[2] } : OTHER
+  return found ? { icon: PLAIN ? '📄' : found[1], color: found[2] } : OTHER
 }
 
 // A cor de uma pasta é a do estado mais importante que tem lá dentro
@@ -814,6 +828,7 @@ export const register: Register = on => {
 }
 
 async function draw($: EngineInterface, e: any) {
+  PLAIN = e.surface !== 'terminal'
   const { Box, Text, Button } = $.ui.resolve(e)
   const files = await read($, filesAtom)
   const marks = await read($, marksAtom)
@@ -913,7 +928,7 @@ async function draw($: EngineInterface, e: any) {
   const windowLabel: Record<string, string> = { five_hour: '5h', seven_day: '7d' }
   // largura útil do quadro (sem bordas nem margens); as barras encolhem até 4 células para
   // as linhas não partirem
-  const inner = (e.props.bodyColumns ?? 40) - 4
+  const inner = Math.floor(((e.props.bodyColumns ?? 40) - 4) * (e.surface === 'terminal' ? 1 : 0.8))
   const clamp = (value: number, max: number) => Math.max(5, Math.min(max, Math.floor(value)))
   const ctxRaw = inner - 15 - (modelName(usage.model) || '…').length - 1
   const ctxCells = clamp(ctxRaw, 10)
@@ -933,6 +948,8 @@ async function draw($: EngineInterface, e: any) {
         flexShrink={0}
         flexDirection="column"
         position="relative"
+        width="100%"
+        minWidth={0}
         borderStyle="round"
         borderColor={MOCHA.surface}
         paddingX={1}
@@ -1016,7 +1033,7 @@ async function draw($: EngineInterface, e: any) {
       <Box flexDirection="column" borderStyle="round" borderColor={MOCHA.mauve} paddingX={1}>
         <Box flexDirection="row" columnGap={2}>
           <Text bold color={MOCHA.white} wrap="truncate-end">
-            {'\uf1da'}  Atividade na sessão ({touched.length})
+            {PLAIN ? '🕘' : '\uf1da'}  Atividade na sessão ({touched.length})
           </Text>
           {hidden > 0 && (
             <Box flexShrink={0}>
@@ -1164,7 +1181,7 @@ async function draw($: EngineInterface, e: any) {
     bodyRows > 0
   if (!isPinned) {
     return (
-      <Box flexDirection="column" rowGap={e.surface === 'terminal' ? 0 : 1}>
+      <Box flexDirection="column" rowGap={e.surface === 'terminal' ? 0 : 1} width="100%" minWidth={0}>
         {header}
         {rest}
       </Box>
@@ -1185,10 +1202,10 @@ async function draw($: EngineInterface, e: any) {
   const offset = Math.min(await read($, scrollAtom), Math.max(0, restRows - (bodyRows - headerRows)))
 
   return (
-    <Box flexDirection="column" rowGap={e.surface === 'terminal' ? 0 : 1} height={bodyRows}>
+    <Box flexDirection="column" rowGap={e.surface === 'terminal' ? 0 : 1} height={bodyRows} width="100%" minWidth={0}>
       {header}
       <Box flexGrow={1} flexShrink={1} overflow="hidden">
-        <Box flexShrink={0} marginTop={-offset} flexDirection="column">
+        <Box flexShrink={0} marginTop={-offset} flexDirection="column" width="100%" minWidth={0}>
           {rest}
         </Box>
       </Box>
