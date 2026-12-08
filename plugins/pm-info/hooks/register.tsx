@@ -646,6 +646,13 @@ function remaining(resetsAt: string | undefined, now: number) {
 const levelColor = (percent: number) =>
   percent > 80 ? MOCHA.red : percent >= 60 ? MOCHA.yellow : MOCHA.green
 
+// contexto: pelo que resta, amarelo aos 80 % e vermelho aos 60 %
+const ctxColor = (percent: number) => {
+  const left = 100 - percent
+
+  return left <= 60 ? MOCHA.red : left <= 80 ? MOCHA.yellow : MOCHA.green
+}
+
 export const register: Register = on => {
   on('session.measure', async ($, e, next) => {
     await measure($)
@@ -908,12 +915,12 @@ async function draw($: EngineInterface, e: any) {
             ? MOCHA.yellow
             : undefined
   // barra de `cells` células: ▰▰▱▱▱
-  const meter = (percent: number, cells = 5) => {
+  const meter = (percent: number, cells = 5, colorOf = levelColor) => {
     const filled = Math.round((Math.min(percent, 100) * cells) / 100)
 
     return (
       <Text wrap="truncate">
-        <Text color={levelColor(percent)}>{'▰'.repeat(filled)}</Text>
+        <Text color={colorOf(percent)}>{'▰'.repeat(filled)}</Text>
         <Text dimColor>{'▱'.repeat(cells - filled)}</Text>
         <Text>{` ${percent}%`}</Text>
       </Text>
@@ -979,7 +986,7 @@ async function draw($: EngineInterface, e: any) {
           </Box>
           <Box flexShrink={1} overflow="hidden" columnGap={1}>
             <Text dimColor>ctx</Text>
-            {meter(usage.percent, ctxCells)}
+            {meter(usage.percent, ctxCells, ctxColor)}
             <Text dimColor>{`(${100 - usage.percent}%)`}</Text>
           </Box>
         </Box>
