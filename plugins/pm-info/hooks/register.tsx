@@ -922,7 +922,7 @@ async function draw($: EngineInterface, e: any) {
       <Text wrap="truncate">
         <Text color={colorOf(percent)}>{'▰'.repeat(filled)}</Text>
         <Text dimColor>{'▱'.repeat(cells - filled)}</Text>
-        <Text>{` ${percent}%`}</Text>
+        <Text color={colorOf(percent)}>{` ${percent}%`}</Text>
       </Text>
     )
   }
@@ -987,7 +987,7 @@ async function draw($: EngineInterface, e: any) {
           <Box flexShrink={1} overflow="hidden" columnGap={1}>
             <Text dimColor>ctx</Text>
             {meter(usage.percent, ctxCells, ctxColor)}
-            <Text dimColor>{`(${100 - usage.percent}%)`}</Text>
+            <Text color={ctxColor(usage.percent)}>{`(${100 - usage.percent}%)`}</Text>
           </Box>
         </Box>
         <Box flexDirection="row" justifyContent="space-between" columnGap={1}>
