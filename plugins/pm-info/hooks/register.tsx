@@ -915,14 +915,14 @@ async function draw($: EngineInterface, e: any) {
             ? MOCHA.yellow
             : undefined
   // barra de `cells` células: ▰▰▱▱▱
-  const meter = (percent: number, cells = 5, colorOf = levelColor) => {
+  const meter = (percent: number, cells = 5, colorOf = levelColor, tint = true) => {
     const filled = Math.round((Math.min(percent, 100) * cells) / 100)
 
     return (
       <Text wrap="truncate">
         <Text color={colorOf(percent)}>{'▰'.repeat(filled)}</Text>
         <Text dimColor>{'▱'.repeat(cells - filled)}</Text>
-        <Text color={colorOf(percent)}>{` ${percent}%`}</Text>
+        <Text color={tint ? colorOf(percent) : undefined}>{` ${percent}%`}</Text>
       </Text>
     )
   }
@@ -986,7 +986,7 @@ async function draw($: EngineInterface, e: any) {
           </Box>
           <Box flexShrink={1} overflow="hidden" columnGap={1}>
             <Text dimColor>ctx</Text>
-            {meter(usage.percent, ctxCells, ctxColor)}
+            {meter(usage.percent, ctxCells, ctxColor, false)}
             <Text color={ctxColor(usage.percent)}>{`(${100 - usage.percent}%)`}</Text>
           </Box>
         </Box>
