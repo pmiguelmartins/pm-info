@@ -608,6 +608,22 @@ async function measure($: EngineInterface): Promise<boolean> {
   return true
 }
 
+// O motor não avisa quando o modelo muda (`/model`): vigia-o enquanto a sessão estiver ativa
+let watching = false
+function watchModel($: EngineInterface) {
+  if (watching) return
+  watching = true
+  void (async () => {
+    while (watching) {
+      await $.clock.sleep(2000)
+      const raw = String((await $.session.model().catch(() => '')) ?? '').trim()
+      if (/^[\w.\-[\]/:]+$/.test(raw) && raw !== lastKnown.model) await measure($)
+    }
+  })().catch(() => {
+    watching = false
+  })
+}
+
 // Sessão nova (`/new`, `/clear`): os dados de uso podem demorar a existir; repete até aparecerem
 function retryMeasure($: EngineInterface) {
   void (async () => {
@@ -662,6 +678,7 @@ export const register: Register = on => {
 
   on('session.start', async ($, e, next) => {
     await measure($)
+    watchModel($)
     await $.command.register({
       name: 'pm-info',
       description: 'Abre ou fecha o painel com a árvore do projeto',
@@ -676,6 +693,7 @@ export const register: Register = on => {
 
   // `/clear` e `/resume` trocam de sessão no mesmo processo: a atividade da anterior não passa
   on('session.end', async ($, e, next) => {
+    if (e.reason !== 'clear' && e.reason !== 'resume') watching = false
     if (e.reason === 'clear' || e.reason === 'resume') {
       await forget($)
       // O `session.start` não corre ao trocar de sessão no mesmo processo e o estado da sessão
