@@ -983,7 +983,7 @@ async function draw($: EngineInterface, e: any) {
         <Box position="absolute" top={-1} left={-1} right={-1} flexDirection="row">
           <Text color={MOCHA.surface}>╭── </Text>
           <Box flexShrink={0}>
-            <Text bold color={MOCHA.mauve}>
+            <Text bold color={MOCHA.white}>
               {TITLE}
             </Text>
           </Box>
