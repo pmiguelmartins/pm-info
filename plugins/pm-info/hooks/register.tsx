@@ -968,44 +968,20 @@ async function draw($: EngineInterface, e: any) {
   // sem custo e com barras a 5 ainda não cabe: os limites partem em duas linhas
   const limitsWrap = cellsFor(0) < 5
 
-  const term = e.surface === 'terminal'
-  // terminal: a linha de cima (╭── PM Info ───╮) é desenhada à mão, como linha normal, e o
-  // quadro fica sem borda de cima; app: o título é uma linha dentro do quadro
-  const topLine = (
-    <Box flexDirection="row" width="100%" minWidth={0}>
-      <Text color={MOCHA.surface}>╭── </Text>
-      <Box flexShrink={0}>
-        <Text bold color={MOCHA.white}>
-          {TITLE}
-        </Text>
-      </Box>
-      <Text color={MOCHA.surface}> </Text>
-      <Box flexGrow={1} flexShrink={1} overflow="hidden">
-        <Text color={MOCHA.surface} wrap="truncate">
-          {'─'.repeat(200)}
-        </Text>
-      </Box>
-      <Text color={MOCHA.surface}>╮</Text>
-    </Box>
-  )
   const header = (
-    <Box flexShrink={0} flexDirection="column" width="100%" minWidth={0}>
-      {term && topLine}
       <Box
         flexShrink={0}
         flexDirection="column"
+        position="relative"
         width="100%"
         minWidth={0}
         borderStyle="round"
-        borderTop={!term}
         borderColor={MOCHA.surface}
         paddingX={1}
       >
-        {!term && (
-          <Text bold color={MOCHA.white}>
-            {TITLE}
-          </Text>
-        )}
+        <Text bold color={MOCHA.white}>
+          {TITLE}
+        </Text>
         {/* em painéis estreitos o ctx passa para a linha de baixo em vez de sair da caixa */}
         <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={1}>
           <Box flexShrink={1}>
@@ -1039,7 +1015,6 @@ async function draw($: EngineInterface, e: any) {
           )}
         </Box>
       </Box>
-    </Box>
   )
   const rest = (
     <Box flexShrink={0} flexDirection="column" rowGap={e.surface === 'terminal' ? 0 : 1}>
