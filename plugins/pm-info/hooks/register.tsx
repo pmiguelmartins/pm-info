@@ -981,13 +981,12 @@ async function draw($: EngineInterface, e: any) {
       >
         {/* título dentro da borda de cima (╭── PM Info ───╮), por cima dela */}
         <Box position="absolute" top={-1} left={-1} right={-1} flexDirection="row">
-          <Text color={MOCHA.surface}>╭── </Text>
+          <Text color={MOCHA.surface}>╭──</Text>
           <Box flexShrink={0}>
-            <Text bold color={MOCHA.white}>
-              {TITLE}
+            <Text bold color={MOCHA.white} backgroundColor="#1e1e2e">
+              {` ${TITLE} `}
             </Text>
           </Box>
-          <Text color={MOCHA.surface}> </Text>
           <Box flexGrow={1} flexShrink={1} overflow="hidden">
             <Text color={MOCHA.surface} wrap="truncate">
               {'─'.repeat(200)}
