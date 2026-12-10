@@ -158,7 +158,7 @@ async function markCommitted($: EngineInterface, root: string) {
 async function openOnce($: EngineInterface) {
   if (await read($, openedAtom)) return
   await update($, openedAtom, () => true)
-  await $.ui.open({ id: PANE, title: TITLE })
+  await $.ui.open({ id: PANE, title: TITLE, backgroundColor: "transparent" })
 }
 
 // Abre as subpastas dos ficheiros com atividade, mesmo as fechadas à mão
@@ -716,7 +716,7 @@ export const register: Register = on => {
 
       return { text: 'Painel do projeto fechado.' }
     }
-    await $.ui.open({ id: PANE, title: TITLE })
+    await $.ui.open({ id: PANE, title: TITLE, backgroundColor: "transparent" })
 
     return { text: 'Painel do projeto aberto.' }
   })
