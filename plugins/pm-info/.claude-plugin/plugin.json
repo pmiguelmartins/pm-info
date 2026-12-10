@@ -1,6 +1,6 @@
 {
   "name": "pm-info",
-  "version": "0.13.24",
+  "version": "0.13.25",
   "description": "Painel lateral com a árvore do projeto, colorida conforme os ficheiros são lidos, alterados, criados ou eliminados",
   "types": "./types/index.d.ts"
 }

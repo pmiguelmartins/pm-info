@@ -969,6 +969,18 @@ async function draw($: EngineInterface, e: any) {
   const limitsWrap = cellsFor(0) < 5
 
   const header = (
+    <Box flexShrink={0} flexDirection="column" width="100%" minWidth={0}>
+      <Box flexDirection="row" justifyContent="space-between" height={1} paddingX={1}>
+        <Text bold color={MOCHA.white}>{`${TITLE} ${new Date().getFullYear()}`}</Text>
+        <Button
+          key="hide"
+          plain
+          label="[ Hide ]"
+          onPress={async () => {
+            await $.ui.close({ id: PANE })
+          }}
+        />
+      </Box>
       <Box
         flexShrink={0}
         flexDirection="column"
@@ -979,9 +991,6 @@ async function draw($: EngineInterface, e: any) {
         borderColor={MOCHA.surface}
         paddingX={1}
       >
-        <Text bold color={MOCHA.white}>
-          {TITLE}
-        </Text>
         {/* em painéis estreitos o ctx passa para a linha de baixo em vez de sair da caixa */}
         <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={1}>
           <Box flexShrink={1}>
@@ -1015,6 +1024,7 @@ async function draw($: EngineInterface, e: any) {
           )}
         </Box>
       </Box>
+    </Box>
   )
   const rest = (
     <Box flexShrink={0} flexDirection="column" rowGap={e.surface === 'terminal' ? 0 : 1}>
@@ -1210,7 +1220,7 @@ async function draw($: EngineInterface, e: any) {
     2 + 1 + rows.reduce((sum, row) => sum + (row.isDir ? lines(row.depth * 2 + row.name.length + 6) : 1), 0) +
     (outside.length ? 3 + folders.length + outside.length : 0) +
     gap * 4 + 2
-  const headerRows = 4 + (ctxWraps ? 1 : 0) + (limitsWrap ? 1 : 0) + gap
+  const headerRows = 5 + (ctxWraps ? 1 : 0) + (limitsWrap ? 1 : 0) + gap
   const offset = Math.min(await read($, scrollAtom), Math.max(0, restRows - (bodyRows - headerRows)))
 
   return (
