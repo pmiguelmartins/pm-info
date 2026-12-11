@@ -250,13 +250,26 @@ function shellScope(root: string, home: string, parsed: ReturnType<typeof parseC
 
 let serial = 0
 
+// O armazém é partilhado entre sessões e usa um ficheiro de bloqueio: se estiver ocupado,
+// espera um pouco e volta a tentar antes de desistir
+async function locked<T>($: EngineInterface, run: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await run()
+    } catch (error) {
+      if (attempt >= 5 || !String(error).includes('Lock file')) throw error
+      await $.clock.sleep(100 * (attempt + 1))
+    }
+  }
+}
+
 async function announce($: EngineInterface, scope: Pick<Call, 'isShell' | 'dirs' | 'paths'>) {
   try {
     const session = await $.session.id()
     const call: Call = { ...scope, start: await $.clock.now() }
     serial += 1
     const key = `call:${session}:${call.start}:${serial}`
-    await $.store.set(key, call)
+    await locked($, () => $.store.set(key, call))
 
     return { key, call }
   } catch (error) {
@@ -269,8 +282,9 @@ async function announce($: EngineInterface, scope: Pick<Call, 'isShell' | 'dirs'
 // Fecha uma chamada publicada; a que não chegou a mexer em nada é retirada
 async function settle($: EngineInterface, { key, call }: Published, isVoid: boolean) {
   try {
-    if (isVoid) await $.store.delete(key)
-    else await $.store.set(key, { ...call, end: await $.clock.now() })
+    const end = await $.clock.now()
+    if (isVoid) await locked($, () => $.store.delete(key))
+    else await locked($, () => $.store.set(key, { ...call, end }))
   } catch (error) {
     await report($, error)
   }
