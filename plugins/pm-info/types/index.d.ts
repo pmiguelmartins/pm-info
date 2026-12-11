@@ -23,6 +23,7 @@ declare module 'claude-code' {
       diff: string
       usage: Usage
       scroll: number
+      agents: number
     }
   }
 }

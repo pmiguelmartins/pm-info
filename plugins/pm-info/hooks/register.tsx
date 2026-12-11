@@ -19,6 +19,8 @@ const openAtom = atom({ plugin: 'pm-info', key: 'open' } as const, {})
 const lastAtom = atom({ plugin: 'pm-info', key: 'last' } as const, '')
 const openedAtom = atom({ plugin: 'pm-info', key: 'opened' } as const, false)
 const readingAtom = atom({ plugin: 'pm-info', key: 'reading' } as const, [])
+// número de agentes (subagentes) a trabalhar neste momento
+const agentsAtom = atom({ plugin: 'pm-info', key: 'agents' } as const, 0)
 const baseAtom = atom({ plugin: 'pm-info', key: 'base' } as const, '')
 const expandedAtom = atom({ plugin: 'pm-info', key: 'expanded' } as const, false)
 // ficheiro da Atividade cujas diferenças estão a ser mostradas
@@ -766,10 +768,14 @@ export const register: Register = on => {
     const reading = e.tool === 'Read' ? path : undefined
     if (reading) await update($, readingAtom, list => [...list, reading])
 
+    const isAgent = e.tool === 'Agent' || e.tool === 'Task'
+    if (isAgent) await update($, agentsAtom, total => total + 1)
+
     let ran: Awaited<ReturnType<typeof next>> | undefined
     try {
       ran = await next(e)
     } finally {
+      if (isAgent) await update($, agentsAtom, total => Math.max(0, total - 1))
       // recusada, ou um Edit/Write que falhou: não mexeu em nada
       if (published) {
         const failed = !published.call.isShell && ran?.isError === true
@@ -919,6 +925,7 @@ async function draw($: EngineInterface, e: any) {
       </Box>
     </Box>
   )
+  const agents = await read($, agentsAtom)
   const kinds: Kind[] = ['read', 'changed', 'created', 'deleted']
   // do mais recente para o mais antigo, com os só lidos depois dos alterados, criados e
   // eliminados, para o limite não os esconder
@@ -1065,6 +1072,18 @@ async function draw($: EngineInterface, e: any) {
             </Box>
           )
         })}
+        <Box
+          flexDirection="column"
+          alignItems="center"
+          flexGrow={1}
+          flexShrink={1}
+          borderStyle="round"
+          borderColor={MOCHA.yellow}
+        >
+          <Text color={MOCHA.yellow} bold={agents > 0} wrap="truncate">
+            {agents}
+          </Text>
+        </Box>
       </Box>
       <Box flexDirection="column" borderStyle="round" borderColor={MOCHA.mauve} paddingX={1}>
         <Box flexDirection="row" columnGap={2}>
