@@ -737,6 +737,22 @@ export const register: Register = on => {
     return { text: 'Painel do projeto aberto.' }
   })
 
+  on('agent.spawn', async ($, e, next) => {
+    const ran = await next(e)
+    await countAgents($)
+    return ran
+  })
+  on('agent.report', async ($, e, next) => {
+    const ran = await next(e)
+    await countAgents($)
+    return ran
+  })
+  on('turn.complete', async ($, e, next) => {
+    const ran = await next(e)
+    await countAgents($)
+    return ran
+  })
+
   on('tool.call', async ($, e, next) => {
     const input = e as unknown as Record<string, unknown>
     const root = await baseOf($)
@@ -768,14 +784,10 @@ export const register: Register = on => {
     const reading = e.tool === 'Read' ? path : undefined
     if (reading) await update($, readingAtom, list => [...list, reading])
 
-    const isAgent = e.tool === 'Agent' || e.tool === 'Task'
-    if (isAgent) await update($, agentsAtom, total => total + 1)
-
     let ran: Awaited<ReturnType<typeof next>> | undefined
     try {
       ran = await next(e)
     } finally {
-      if (isAgent) await update($, agentsAtom, total => Math.max(0, total - 1))
       // recusada, ou um Edit/Write que falhou: não mexeu em nada
       if (published) {
         const failed = !published.call.isShell && ran?.isError === true
@@ -870,6 +882,17 @@ export const register: Register = on => {
       )
     }
   })
+}
+
+// os agentes a trabalhar vêm do motor (também os que correm em background)
+async function countAgents($: EngineInterface) {
+  try {
+    const list = await $.agent.list()
+    const total = list.filter(one => ['pending', 'running', 'waiting'].includes(one.status)).length
+    await update($, agentsAtom, () => total)
+  } catch (error) {
+    await report($, error)
+  }
 }
 
 async function draw($: EngineInterface, e: any) {
