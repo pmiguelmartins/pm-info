@@ -586,6 +586,11 @@ function retryRefresh($: EngineInterface) {
 // motor só volta a dar modelo e limites depois da primeira resposta; guardam-se também no armazém
 const lastKnown: { model: string; limits: Usage['limits'] } = { model: '', limits: [] }
 
+// Modelo do último passo do loop principal (em modo plano com "Opus Plan Mode" é o Opus, enquanto
+// `session.model()` continua a dar o do `/model`); `lastRaw` deteta uma troca feita com `/model`
+let stepModel = ''
+let lastRaw = ''
+
 // guarda o que a status bar mostra; o desenho lê daqui e redesenha quando muda
 async function measure($: EngineInterface): Promise<boolean> {
   // sem dados de uso (anfitrião sem registo de custos, por exemplo) o quadro fica vazio
@@ -593,7 +598,12 @@ async function measure($: EngineInterface): Promise<boolean> {
   if (!usage) return false
   const raw = String((await $.session.model().catch(() => '')) ?? '').trim()
   // só aceita nomes de modelo (sem espaços); após `/new` pode vir texto de ajuda ou vazio
-  const valid = /^[\w.\-[\]/:]+$/.test(raw) ? raw : ''
+  const named = /^[\w.\-[\]/:]+$/.test(raw) ? raw : ''
+  if (named && named !== lastRaw) {
+    lastRaw = named
+    stepModel = ''
+  }
+  const valid = stepModel || named
   // o `/new` pode reiniciar o módulo: recupera do armazém o que já se conhecia
   if (!lastKnown.model && !lastKnown.limits.length) {
     const saved = (await $.store.get('usage:last').catch(() => undefined)) as
@@ -633,7 +643,7 @@ function watchModel($: EngineInterface) {
     while (watching) {
       await $.clock.sleep(2000)
       const raw = String((await $.session.model().catch(() => '')) ?? '').trim()
-      if (/^[\w.\-[\]/:]+$/.test(raw) && raw !== lastKnown.model) await measure($)
+      if (/^[\w.\-[\]/:]+$/.test(raw) && raw !== lastRaw) await measure($)
     }
   })().catch(() => {
     watching = false
@@ -746,6 +756,14 @@ export const register: Register = on => {
     const ran = await next(e)
     await countAgents($)
     return ran
+  })
+  on('turn.step', async function* ($, e, next) {
+    const result = yield* next(e)
+    if (!e.agentId && /^[\w.\-[\]/:]+$/.test(e.model) && e.model !== stepModel) {
+      stepModel = e.model
+      await measure($)
+    }
+    return result
   })
   on('turn.complete', async ($, e, next) => {
     const ran = await next(e)
