@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 
 import type { Kind, Usage } from '../types'
-import manifest from '../.claude-plugin/plugin.json'
+import { VERSION } from './version'
 
 const PANE = 'pm-info'
 const TITLE = 'PM Info'
@@ -1034,7 +1034,7 @@ async function draw($: EngineInterface, e: any) {
   const header = (
     <Box flexShrink={0} flexDirection="column" width="100%" minWidth={0}>
       <Box flexDirection="row" justifyContent="space-between" height={1} paddingX={1}>
-        <Text bold color={MOCHA.white}>{`${TITLE} v${manifest.version}`}</Text>
+        <Text bold color={MOCHA.white}>{`${TITLE} v${VERSION}`}</Text>
         <Button
           key="hide"
           plain
