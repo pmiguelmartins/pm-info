@@ -1034,7 +1034,7 @@ async function draw($: EngineInterface, e: any) {
   const header = (
     <Box flexShrink={0} flexDirection="column" width="100%" minWidth={0}>
       <Box flexDirection="row" justifyContent="space-between" height={1} paddingX={1}>
-        <Text bold color={MOCHA.white}>{`${TITLE} ${new Date().getFullYear()} v${manifest.version}`}</Text>
+        <Text bold color={MOCHA.white}>{`${TITLE} v${manifest.version}`}</Text>
         <Button
           key="hide"
           plain
