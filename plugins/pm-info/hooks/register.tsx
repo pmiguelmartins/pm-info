@@ -758,6 +758,15 @@ export const register: Register = on => {
     await countAgents($)
     return ran
   })
+  // Opus Plan Mode: ao entrar em modo plano o modelo passa a Opus já, sem esperar pelo primeiro passo
+  on('state.set', { plugin: 'engine', key: 'mode' }, async ($, e, next) => {
+    const ran = await next(e)
+    if (e.value === 'plan') {
+      if (lastRaw && !/opus/i.test(lastRaw)) stepModel = 'claude-opus-5-5'
+    } else stepModel = ''
+    await measure($)
+    return ran
+  })
   on('turn.step', async function* ($, e, next) {
     const result = yield* next(e)
     if (!e.agentId && /^[\w.\-[\]/:]+$/.test(e.model) && e.model !== stepModel) {
