@@ -369,15 +369,14 @@ async function listFiles($: EngineInterface, root: string) {
   // fora de um repositório git só entram os ficheiros acedidos na sessão
   const repo = await $.process.run(['git', 'rev-parse', '--is-inside-work-tree'], { cwd: root })
   if (repo.exitCode !== 0) return []
-  const out = await git($, root, [
-    'submodule',
-    '--quiet',
-    'foreach',
-    '--recursive',
-    'echo "$displaypath"',
-  ])
-  // a partir de uma subpasta, o git também devolve submodules fora dela (`../`)
-  const modules = out.split('\n').filter(module => module && !module.startsWith('../'))
+  // `submodule status` não corre shell (o `foreach` corre, e o motor pode recusá-lo)
+  const out = await git($, root, ['submodule', 'status', '--recursive'])
+  // linha: `<marca><sha> <caminho> (<descrição>)`; a partir de uma subpasta, o git também
+  // devolve submodules fora dela (`../`)
+  const modules = out
+    .split('\n')
+    .map(line => /^.\S+ (.+?)(?: \(.*\))?$/.exec(line)?.[1] ?? '')
+    .filter(module => module && !module.startsWith('../'))
   const lists = await Promise.all(
     ['', ...modules].map(async module => {
       const listed = await git($, module ? `${root}/${module}` : root, [
