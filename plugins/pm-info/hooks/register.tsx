@@ -761,7 +761,7 @@ export const register: Register = on => {
   on('state.set', { plugin: 'engine', key: 'mode' }, async ($, e, next) => {
     const ran = await next(e)
     if (e.value === 'plan') {
-      if (lastRaw && !/opus/i.test(lastRaw)) stepModel = 'claude-opus-5-5'
+      if (lastRaw && !/opus/i.test(lastRaw)) stepModel = 'claude-opus-5-6'
     } else stepModel = ''
     await measure($)
     return ran
