@@ -143,15 +143,32 @@ async function mark($: EngineInterface, found: [string, Kind][]) {
 // Os ficheiros alterados ou novos que o git já tem limpos (sem diferenças) entraram num commit
 async function markCommitted($: EngineInterface, root: string) {
   const marks = await read($, marksAtom)
-  const found: [string, Kind][] = []
+  const folders = new Map<string, [string, string][]>()
   for (const [key, kind] of Object.entries(marks)) {
     if (kind !== 'changed' && kind !== 'created') continue
     const full = fullOf(key, root)
-    const cwd = full.slice(0, full.lastIndexOf('/')) || '/'
-    const tracked = await $.process.run(['git', 'ls-files', '--error-unmatch', '--', full], { cwd })
-    if (tracked.exitCode !== 0) continue
-    const status = await $.process.run(['git', 'status', '--porcelain', '--', full], { cwd })
-    if (status.exitCode === 0 && status.stdout.trim() === '') found.push([key, 'committed'])
+    const slash = full.lastIndexOf('/')
+    const cwd = full.slice(0, slash) || '/'
+    folders.set(cwd, [...(folders.get(cwd) ?? []), [key, full.slice(slash + 1)]])
+  }
+  // os nomes dos ficheiros nunca vão nos argumentos: o motor recusa a um plugin um comando
+  // que cite um ficheiro de definições do Claude Code (p. ex. `.claude/settings.json`)
+  const found: [string, Kind][] = []
+  for (const [cwd, entries] of folders) {
+    // uma pasta recusada ou fora de um repositório não impede as restantes
+    const list = (args: string[]) =>
+      git($, cwd, args).then(out => new Set(out.split('\0').filter(Boolean)))
+    try {
+      const tracked = await list(['ls-files', '-z', '--', '.'])
+      const changed = await list(['diff', '--name-only', '-z', '--relative', '--', '.'])
+      const staged = await list(['diff', '--cached', '--name-only', '-z', '--relative', '--', '.'])
+      for (const [key, name] of entries) {
+        if (tracked.has(name) && !changed.has(name) && !staged.has(name))
+          found.push([key, 'committed'])
+      }
+    } catch {
+      continue
+    }
   }
   await mark($, found)
 }
@@ -341,7 +358,7 @@ async function git($: EngineInterface, cwd: string, args: string[]) {
 }
 
 // Linhas do diff de um ficheiro contra o último commit (ou contra vazio, se for novo)
-async function diffOf($: EngineInterface, full: string, kind: Kind) {
+async function diffOf($: EngineInterface, full: string, kind: Kind): Promise<string[]> {
   if (kind === 'read') return ['Só foi lido: sem alterações.']
   if (kind === 'committed') return ['Já entrou num commit.']
   const cwd = full.slice(0, full.lastIndexOf('/')) || '/'
@@ -941,7 +958,13 @@ async function draw($: EngineInterface, e: any) {
     .read(`${home0}/.claude/usd_eur_rate`)
     .then(text => Number(String(text).trim().split(/\s+/)[1]) || USD_EUR)
     .catch(() => USD_EUR)
-  const diffLines = picked && marks[picked] ? await diffOf($, fullOf(picked, root), marks[picked]) : []
+  // um comando recusado pelo motor aparece no lugar do diff, sem partir o painel
+  const diffLines =
+    picked && marks[picked]
+      ? await diffOf($, fullOf(picked, root), marks[picked]).catch(error => [
+          `Sem diff disponível: ${String(error).slice(0, 200)}`,
+        ])
+      : []
   const home = (await $.env.get('HOME')) ?? ''
   // uma leitura em curso passa à frente da última atividade
   const lastLabel = marks[last] === 'read' ? 'Lido' : 'Último'

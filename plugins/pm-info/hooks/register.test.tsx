@@ -20,7 +20,7 @@ function world(on: On, files: string[] = [], shared: Record<string, unknown> = {
   const disk = new Map(files.map(path => [path, 1]))
   const published: unknown[] = []
   const result = {} as Record<string, unknown>
-  const state = { disk, opens: 0, effect: () => {}, result, published }
+  const state = { disk, opens: 0, effect: () => {}, result, published, statuses: [] as unknown[] }
   on('session.id', () => ({ value: 'esta' }))
   // `shared` é o armazenamento comum às sessões; `published` regista o que esta lá escreve
   const store = new Map(Object.entries(shared))
@@ -42,7 +42,11 @@ function world(on: On, files: string[] = [], shared: Record<string, unknown> = {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
   on('env.get', () => ({ value: '/home/u' }))
-  on('ui.status', () => ({ value: undefined }))
+  on('ui.status', (_, e) => {
+    state.statuses.push(e)
+
+    return { value: undefined }
+  })
   on('command.register', () => ({ value: { command: 'pm-info' } }))
   on('ui.open', () => {
     state.opens += 1
@@ -62,15 +66,18 @@ function world(on: On, files: string[] = [], shared: Record<string, unknown> = {
       })),
   }))
   on('process.run', (_, e) => {
-    const isProject = e.init?.cwd === '/p'
-    const listed = [...disk.keys()].filter(path => path.startsWith('/p/'))
+    // o motor recusa a um plugin qualquer comando que cite um ficheiro de definições
+    if (e.argv.some(arg => arg.endsWith('settings.json'))) return { deny: 'recusado' }
+    const cwd = e.init?.cwd ?? ''
+    const isProject = cwd === '/p' || cwd.startsWith('/p/')
+    const listed = [...disk.keys()].filter(path => path.startsWith(`${cwd}/`))
 
     return {
       value: {
         exitCode: isProject ? 0 : 1,
         stdout:
           isProject && e.argv[1] === 'ls-files'
-            ? listed.map(path => path.slice(3)).join('\0')
+            ? listed.map(path => path.slice(cwd.length + 1)).join('\0')
             : '',
         stderr: '',
         isStdoutTruncated: false,
@@ -338,5 +345,27 @@ test('o quadro do topo mostra os dados da status bar', async ($, on) => {
   // 2 USD x 0,5
   expect(await ui.find({ type: 'Text', text: /1,00 €/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /42%/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('um ficheiro de definições não impede a marcação dos commits', async ($, on) => {
+  mock.clock(on)
+  const state = world(on, ['/p/a.js', '/p/.claude/settings.json'])
+
+  await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
+  state.effect = () => state.disk.set('/p/a.js', 2)
+  await $.tool.call({ tool: 'Edit', file_path: '/p/a.js', old_string: 'a', new_string: 'b' })
+  await $.tool.call({
+    tool: 'Edit',
+    file_path: '/p/.claude/settings.json',
+    old_string: 'a',
+    new_string: 'b',
+  })
+  await $.tool.call({ tool: 'Bash', command: 'git commit -am x' })
+
+  expect(state.statuses).toEqual([])
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'pick:.claude/settings.json' })
+  expect(await ui.find({ type: 'Text', text: /Já entrou num commit/ })).toBeDefined()
   await ui.unmount()
 })
