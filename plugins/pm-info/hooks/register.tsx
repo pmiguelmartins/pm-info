@@ -1232,7 +1232,7 @@ async function draw($: EngineInterface, e: any) {
       </Box>
       <Box flexDirection="column" borderStyle="round" borderColor={MOCHA.surface} paddingX={1}>
         <Text bold>
-          {FOLDER.open}  Projeto
+          {FOLDER.open}  {root.split('/').filter(Boolean).slice(-2).join('/') || 'Projeto'}
         </Text>
         {rows.map(row =>
           row.isDir ? (
